@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type PointerEvent } from 'react'
 import { Camera, Check, Crop, ImagePlus, RotateCcw, RotateCw, ScanLine } from 'lucide-react'
 import { drawRotated, fullPage, loadImage, processPage, type Filter, type Point } from './image'
+import type { CropDraft } from './scanDraft'
 import { Modal } from './ui'
 
 export function ScanPicker({ onClose, onFiles, single, toText, newNote = false, onLecture }: {
@@ -8,7 +9,7 @@ export function ScanPicker({ onClose, onFiles, single, toText, newNote = false, 
 }) {
   const camera = useRef<HTMLInputElement>(null)
   const gallery = useRef<HTMLInputElement>(null)
-  const [review, setReview] = useState(false)
+  const [review, setReview] = useState(true)
   return <Modal title={single ? 'Replace scanned page' : toText ? 'Scan to text' : 'Add pictures'} onClose={onClose}>
     <div className="modal-body">
       <p className="help">{toText
@@ -18,7 +19,7 @@ export function ScanPicker({ onClose, onFiles, single, toText, newNote = false, 
         <button className="choice-button" onClick={() => camera.current?.click()}><Camera size={23} /> Take a photo</button>
         <button className="choice-button" onClick={() => gallery.current?.click()}><ImagePlus size={23} /> Choose images</button>
       </div>
-      {toText && <label className="review-toggle"><input type="checkbox" checked={review} onChange={event => setReview(event.target.checked)} /> Review before adding text</label>}
+      {toText && <label className="review-toggle"><input type="checkbox" checked={review} onChange={event => setReview(event.target.checked)} /> Review text before adding</label>}
       {onLecture && <button type="button" className="button secondary lecture-entry" onClick={onLecture}><ScanLine size={18} /><span><strong>Scan an entire lecture</strong><small>Capture and reorder slides before scanning</small></span></button>}
       <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={event => {
         if (event.target.files?.length) onFiles(Array.from(event.target.files), review)
@@ -30,23 +31,33 @@ export function ScanPicker({ onClose, onFiles, single, toText, newNote = false, 
   </Modal>
 }
 
-type ScannerProps = { files: File[]; onClose: () => void } & (
-  { onPrepared: (files: File[]) => void; onPage?: never; replacing?: never; correcting?: never } |
-  { onPage: (blob: Blob, name: string) => Promise<void>; onPrepared?: never; replacing: boolean; correcting?: boolean }
+type ScannerProps = { files: File[]; onClose: () => void; closeLabel?: string } & (
+  { onPrepared: (files: File[]) => void; crop?: CropDraft; onCrop?: (crop: CropDraft) => void; onPage?: never; replacing?: never; correcting?: never } |
+  { onPage: (blob: Blob, name: string) => Promise<void>; onPrepared?: never; crop?: never; onCrop?: never; replacing: boolean; correcting?: boolean }
 )
 
-export function Scanner({ files, onPage, onClose, onPrepared, replacing, correcting = false }: ScannerProps) {
-  const [prepared, setPrepared] = useState<File[]>([])
-  const [index, setIndex] = useState(0)
+export function Scanner({ files, onPage, onClose, onPrepared, crop, onCrop, closeLabel, replacing, correcting = false }: ScannerProps) {
+  const [prepared, setPrepared] = useState<File[]>(() => crop?.prepared ?? [])
+  const [index, setIndex] = useState(prepared.length)
   const [image, setImage] = useState<HTMLImageElement>()
-  const [rotation, setRotation] = useState(0)
-  const [filter, setFilter] = useState<Filter>('original')
-  const [points, setPoints] = useState(fullPage)
+  const [rotation, setRotation] = useState(crop?.rotation ?? 0)
+  const [filter, setFilter] = useState<Filter>(crop?.filter ?? 'original')
+  const [points, setPoints] = useState(() => crop?.points ?? fullPage())
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const view = useRef<HTMLCanvasElement>(null)
   const bounds = useRef<HTMLDivElement>(null)
   const file = files[index]
+  const checkpoint = useEffectEvent((value: CropDraft) => onCrop?.(value))
+  useEffect(() => {
+    const timer = window.setTimeout(() => checkpoint({ prepared, rotation, filter, points }), 180)
+    return () => window.clearTimeout(timer)
+  }, [prepared, rotation, filter, points])
+
+  function close() {
+    onCrop?.({ prepared, rotation, filter, points })
+    onClose()
+  }
 
   useEffect(() => {
     let current = true
@@ -115,7 +126,7 @@ export function Scanner({ files, onPage, onClose, onPrepared, replacing, correct
       setBusy(false)
     }
   }
-  return <Modal title={onPrepared ? 'Crop before scanning' : correcting ? 'Crop or rotate photo' : replacing ? 'Edit scanned page' : 'Adjust scan'} onClose={() => { if (!busy) onClose() }} wide>
+  return <Modal title={onPrepared ? 'Crop before scanning' : correcting ? 'Crop or rotate photo' : replacing ? 'Edit scanned page' : 'Adjust scan'} onClose={() => { if (!busy) close() }} wide>
     <div className="modal-body scanner-body">
       <div className="scan-meta"><ScanLine size={15} /> Page {index + 1} of {files.length}<span>{file.name}</span></div>
       {onPrepared && <p className="help">Drag the four corners around the text you want to read.</p>}
@@ -159,7 +170,10 @@ export function Scanner({ files, onPage, onClose, onPrepared, replacing, correct
     </div>
     <footer className="modal-footer">
       {onPrepared ? <>
-        <button className="button secondary" disabled={busy} onClick={() => preparePage(file)}>Use original</button>
+        <div className="scan-crop-footer">
+          {closeLabel && <button type="button" className="button secondary" disabled={busy} onClick={close}>{closeLabel}</button>}
+          <button className="button secondary" disabled={busy} onClick={() => preparePage(file)}>Use original</button>
+        </div>
         <button className="button primary" disabled={!image || busy} onClick={save}><Crop size={16} />
           {busy ? 'Preparing photo…' : index === files.length - 1 ? 'Crop and scan' : 'Apply crop'}
         </button>

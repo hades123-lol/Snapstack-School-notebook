@@ -3,6 +3,7 @@ import { Camera, Crop, ImagePlus, ScanLine, ChevronLeft, ChevronRight, Plus, X }
 import { partsToText, type ScanPart } from './scanLayout'
 import { recognizePhotos, type TextResult } from './recognize'
 import { Scanner } from './Scanner'
+import type { ReviewDraft } from './scanDraft'
 import { Modal } from './ui'
 
 export function ScanSource({ photo, name }: { photo?: Blob; name: string }) {
@@ -22,11 +23,11 @@ export function ScanSource({ photo, name }: { photo?: Blob; name: string }) {
   </figure>
 }
 
-export function ScanReview({ files, results, lecture = false, newNote = false, onAdd, onClose }: {
-  files: File[]; results: TextResult[]; lecture?: boolean; newNote?: boolean; onAdd: (pages: TextResult[]) => void; onClose: () => void
+export function ScanReview({ files, lecture = false, newNote = false, initial, onChange, onAdd, onClose }: {
+  files: File[]; lecture?: boolean; newNote?: boolean; initial: ReviewDraft; onChange: (files: File[], text: ReviewDraft) => void; onAdd: (pages: TextResult[]) => void; onClose: () => void
 }) {
-  const [index, setIndex] = useState(0)
-  const [drafts, setDrafts] = useState(() => results.map(result => result.parts))
+  const [index, setIndex] = useState(initial.index)
+  const [drafts, setDrafts] = useState(initial.parts)
   const [photos, setPhotos] = useState(files)
   const [adjust, setAdjust] = useState<File[]>()
   const [candidate, setCandidate] = useState<{ photo: File; parts: ScanPart[] }>()
@@ -61,8 +62,15 @@ export function ScanReview({ files, results, lecture = false, newNote = false, o
   function changeSlide(next: number) {
     setIndex(next)
     setStatus('')
+    onChange(photos, { parts: drafts, index: next })
   }
-  const update = (parts: ScanPart[]) => setDrafts(previous => previous.map((page, i) => i === index ? parts : page))
+  function update(parts: ScanPart[], replacement?: File) {
+    const text = drafts.map((page, i) => i === index ? parts : page)
+    const nextPhotos = replacement ? photos.map((item, i) => i === index ? replacement : item) : photos
+    setDrafts(text)
+    setPhotos(nextPhotos)
+    onChange(nextPhotos, { parts: text, index })
+  }
   const pages = drafts.flatMap((draft, position) => {
     const parts = draft.flatMap(block => block.text.trim() ? [{ ...block, text: block.text.trim() }] : [])
     if (!parts.length) return []
@@ -109,8 +117,7 @@ export function ScanReview({ files, results, lecture = false, newNote = false, o
             <div className="button-row">
               <button className="button secondary" onClick={() => setCandidate(undefined)}>Keep current text</button>
               <button className="button primary" onClick={() => {
-                update(candidate.parts)
-                setPhotos(previous => previous.map((item, i) => i === index ? candidate.photo : item))
+                update(candidate.parts, candidate.photo)
                 setCandidate(undefined)
                 setStatus('Text replaced for this photo.')
               }}>Use new text</button>
@@ -133,8 +140,8 @@ export function ScanReview({ files, results, lecture = false, newNote = false, o
       </div>
     </div>
     <footer className="modal-footer">
-      <button className="button secondary" onClick={onClose}>Cancel</button>
-      <button className="button primary" disabled={reading || !!candidate || !pages.length} onClick={() => { onAdd(pages); onClose() }}>{newNote ? 'Save as new note' : 'Add text to note'}</button>
+      <button className="button secondary" onClick={onClose}>Save draft &amp; exit</button>
+      <button className="button primary" disabled={reading || !!candidate || !pages.length} onClick={() => onAdd(pages)}>{newNote ? 'Save as new note' : 'Add text to note'}</button>
     </footer>
   </Modal>
 }

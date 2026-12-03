@@ -685,3 +685,26 @@ body {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.scan-draft-card {
+  display: grid;
+  gap: 10px;
+  margin: 0 13px 12px;
+  padding: 11px;
+  border: 1px solid #ccd8f5;
+  border-radius: 13px;
+  background: #f4f7ff;
+  color: var(--ink);
+}
+.scan-draft-summary { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.scan-draft-summary > svg { flex: none; color: var(--violet); margin-top: 2px; }
+.scan-draft-summary > div { min-width: 0; }
+.scan-draft-summary p { margin: 4px 0 0; font-size: .8125rem; color: var(--muted); overflow-wrap: anywhere; }
+.scan-draft-summary .scan-draft-note { font-weight: 650; }
+.scan-draft-actions, .scan-crop-footer { display: flex; flex-wrap: wrap; gap: 6px; }
+.scan-draft-actions .button { min-height: 40px; padding-inline: 9px; }
+.editor-scan-draft { display: none; }
+@media (max-width: 780px) {
+  .showing-note .editor-scan-draft { display: block; margin-top: 12px; }
+  .editor-scan-draft .scan-draft-card { margin-inline: 0; }
+}

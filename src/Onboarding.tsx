@@ -33,7 +33,7 @@ export function InfoDialog({ page, onClose }: { page: InfoPage; onClose: () => v
         </section>
         <section>
           <h3>Turn a photo into text</h3>
-          <p>Choose <strong>Scan to text</strong> and take a photo or pick an image. Crop it around the text or choose <strong>Use original</strong>. Turn on <strong>Review before adding text</strong> to correct what the scanner reads before adding it to your note. Use <strong>Crop or rotate</strong>, <strong>Retake photo</strong>, or <strong>Enhanced scan</strong> to try a different reading of a slide. For a batch, choose <strong>Scan an entire lecture</strong> in the scan menu. Use <strong>Add photo</strong> to keep the original image in the note.</p>
+          <p>Choose <strong>Scan to text</strong> and take a photo or pick an image. Crop it around the text or choose <strong>Use original</strong>. Check and edit the text before adding it to your note. Choose <strong>Save draft &amp; exit</strong> to continue from <strong>Resume scan</strong> later. Use <strong>Crop or rotate</strong>, <strong>Retake photo</strong>, or <strong>Enhanced scan</strong> to try a different reading of a slide. For a batch, choose <strong>Scan an entire lecture</strong> in the scan menu. Use <strong>Add photo</strong> to keep the original image in the note.</p>
         </section>
         <section>
           <h3>Review for class</h3>
@@ -50,7 +50,7 @@ export function InfoDialog({ page, onClose }: { page: InfoPage; onClose: () => v
       </> : <>
         <section>
           <h3>What stays on this device</h3>
-          <p>Snapstack stores your notes, subjects, attached photos, and flashcards in this browser on this device. It has no accounts or cloud sync. Scanning text, summarizing notes, and generating flashcards happen on your device.</p>
+          <p>Snapstack stores your notes, subjects, attached photos, scan drafts, and flashcards in this browser on this device. It has no accounts or cloud sync. Scanning text, summarizing notes, and generating flashcards happen on your device.</p>
         </section>
         <section>
           <h3>Camera and files</h3>

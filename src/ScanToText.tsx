@@ -1,76 +1,68 @@
 import { useEffect, useEffectEvent, useState } from 'react'
-import { ImagePlus, LoaderCircle } from 'lucide-react'
-import { recognizePhotos, type TextResult } from './recognize'
+import { LoaderCircle } from 'lucide-react'
+import { recognizePhotos } from './recognize'
 import { Modal } from './ui'
 import { ScanReview } from './ScanReview'
+import type { ReviewDraft } from './scanDraft'
+import type { TextResult } from './recognize'
 
-export function ScanToText({ files, review, lecture = false, newNote = false, onInsert, onPictures, onClose }: {
+export function ScanToText({ files, lecture = false, newNote = false, autoAdd = false, initial, onReview, onInsert, onClose }: {
   files: File[]
-  review: boolean
   lecture?: boolean
   newNote?: boolean
+  initial?: ReviewDraft
+  autoAdd?: boolean
+  onReview: (files: File[], text: ReviewDraft) => void
   onInsert: (pages: TextResult[]) => void
-  onPictures: (files: File[]) => void
   onClose: () => void
 }) {
   const [status, setStatus] = useState('Preparing text recognition…')
-  const [progressValue, setProgressValue] = useState<number>()
-  const [failed, setFailed] = useState<File[]>([])
-  const [message, setMessage] = useState('')
-  const [reviewResults, setReviewResults] = useState<TextResult[]>()
-  const finish = useEffectEvent((pages: TextResult[], unread: File[]) => {
-    if (pages.length) onInsert(pages)
-    if (!unread.length) { onClose(); return }
-    setFailed(unread)
-    setMessage(pages.length
-      ? 'The readable text was added. Snapstack couldn’t read these photos.'
-      : 'Snapstack couldn’t find readable text. Try a closer, sharper photo of the slide.')
-  })
+  const [progress, setProgress] = useState<number>()
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const checkpoint = useEffectEvent((results: TextResult[]) => onReview(files, { parts: results.map(result => result.parts), index: 0 }))
+
+  const addReadText = useEffectEvent((results: TextResult[]) => onInsert(results))
+
   useEffect(() => {
+    if (initial) return
     const controller = new AbortController()
     void recognizePhotos(files, {
       signal: controller.signal,
       progress: (index, percent) => {
         setStatus('Reading photo ' + (index + 1) + ' of ' + files.length)
-        setProgressValue(percent === null ? undefined : (index * 100 + percent) / files.length)
+        setProgress(percent === null ? undefined : (index * 100 + percent) / files.length)
       },
     }).then(results => {
       if (controller.signal.aborted) return
-      if (review) { setReviewResults(results); return }
-      finish(results.filter(result => !result.unreadable),
-        results.flatMap((result, index) => result.unreadable ? [files[index]] : []))
-
-    }).catch(() => {
-      if (controller.signal.aborted) return
-      setFailed(files)
-      setMessage('Text recognition could not finish. Try again or add the photos to your note.')
-    })
+      if (autoAdd && results.length && results.every(result => !result.unreadable)) addReadText(results)
+      else checkpoint(results)
+    }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
     return () => controller.abort()
-  }, [files, review])
+  }, [files, initial, attempt, autoAdd])
 
-  if (reviewResults) return <ScanReview files={files} results={reviewResults} lecture={lecture} newNote={newNote} onAdd={onInsert} onClose={onClose} />
+  if (initial) return <ScanReview files={files} initial={initial} onChange={onReview}
+    lecture={lecture} newNote={newNote} onAdd={onInsert} onClose={onClose} />
 
-  return <Modal title={lecture ? "Reading lecture slides" : "Scan to text"} onClose={onClose}>
+  return <Modal title={lecture ? 'Reading lecture slides' : 'Reading photo text'} onClose={onClose}>
     <div className="modal-body">
-      {message ? <>
-        <p className="help" role="status">{message}</p>
-        {failed.length > 1 && <ul className="unread-photos">{failed.map((file, index) => <li key={index}>{file.name}</li>)}</ul>}
-      </> : <>
-        <p className="help">{review ? 'You can check and edit the text before adding it.' : newNote ? 'Readable text will be saved in a new note.' : 'Readable text will go into this note.'}</p>
+      {failed ? <p className="help" role="alert">Text recognition couldn’t finish. Your photos are still in the draft.</p> : <>
+        <p className="help">{autoAdd ? "Readable text will go into your note." : "You can edit the text before adding it to your note."}</p>
         <div className="scan-progress-heading">
           <div className="loading-result" role="status"><LoaderCircle size={19} className="save-spinner" />{status}</div>
-          {progressValue !== undefined && <span>{Math.round(progressValue)}%</span>}
+          {progress !== undefined && <span>{Math.round(progress)}%</span>}
         </div>
-        <progress className="scan-progress" aria-label="Text recognition progress" max={100} value={progressValue} />
+        <progress className="scan-progress" aria-label="Text recognition progress" max={100} value={progress} />
       </>}
     </div>
     <footer className="modal-footer">
-      <button className="button secondary" onClick={onClose}>{message ? 'Close' : 'Cancel'}</button>
-      {failed.length > 0 && <button className="button primary" onClick={() => onPictures(failed)}><ImagePlus size={16} /> Add as {failed.length === 1 ? 'picture' : 'pictures'}</button>}
+      <button className="button secondary" onClick={onClose}>Save draft &amp; exit</button>
+      {failed && <button className="button primary" onClick={() => {
+        setStatus('Preparing text recognition…')
+        setProgress(undefined)
+        setFailed(false)
+        setAttempt(attempt + 1)
+      }}>Try again</button>}
     </footer>
   </Modal>
 }
-
-
-
-

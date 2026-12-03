@@ -7,6 +7,9 @@ import { Ocr } from './Ocr'
 import { Scanner, ScanPicker } from './Scanner'
 import { ScanToText } from './ScanToText'
 import { LecturePicker } from './LecturePicker'
+import { DraftCard } from './DraftCard'
+import { useScanDraft } from './useScanDraft'
+import type { ScanDraft } from './scanDraft'
 import { NoteSummary } from './NoteSummary'
 import { FlashcardEditor, Study } from './Study'
 import { AutoCards } from './FlashcardGenerator'
@@ -68,6 +71,9 @@ export function App() {
   const libraryRef = useRef<Library | null>(null)
   const storageAvailable = useRef(false)
   const pendingSave = useRef(0)
+  const notebookWrite = useRef<Promise<void> | undefined>(undefined)
+  const scanDraft = useScanDraft()
+  const [discardDraft, setDiscardDraft] = useState(false)
   const navigationToggle = useRef<HTMLButtonElement>(null)
   const navigationClose = useRef<HTMLButtonElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
@@ -92,8 +98,6 @@ export function App() {
   const [deleteSubject, setDeleteSubject] = useState<{ subject: Subject; destination: string }>()
   const [scanTarget, setScanTarget] = useState<ScanTarget>()
   const [scanFiles, setScanFiles] = useState<File[]>()
-  const [cropDone, setCropDone] = useState(false)
-  const [reviewScan, setReviewScan] = useState(false)
   const [scanConfirmation, setScanConfirmation] = useState<{ note: string; block: string; message: string }>()
   const [ocr, setOcr] = useState<{ note: string; scan: ScanBlock }>()
   const [exportOpen, setExportOpen] = useState(false)
@@ -197,7 +201,8 @@ export function App() {
     if (!storageAvailable.current) { void pruneScans(value); return }
     const job = ++pendingSave.current
     setSaveState('saving')
-    void saveLibrary(value).then(() => {
+    notebookWrite.current = saveLibrary(value)
+    void notebookWrite.current.then(() => {
       if (job !== pendingSave.current) return
       setSaveState('saved')
       setProblem('')
@@ -277,13 +282,13 @@ export function App() {
     if (note) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.note-title')?.focus())
   }
 
-  function createNote(blocks: Block[]) {
-    const subjectId = libraryRef.current?.subjects.find(subject => subject.id === view)?.id || libraryRef.current?.subjects[0]?.id
+  function createNote(blocks: Block[], subject = view) {
+    const subjectId = libraryRef.current?.subjects.find(item => item.id === subject)?.id || libraryRef.current?.subjects[0]?.id
     if (!subjectId) { editSubject('new'); return }
     const note: Note = { id: id(), subjectId, title: '', tags: [], pinned: view === 'pinned', updatedAt: Date.now(), blocks }
     commit(current => ({ ...current, notes: [note, ...current.notes] }))
     setQuery('')
-    if (view === 'study') setView('all')
+    if (view === 'study' || (view !== 'pinned' && view !== subjectId)) setView('all')
     launchNote(note.id)
     return note
   }
@@ -526,26 +531,69 @@ export function App() {
 
   function closeScan() {
     setScanFiles(undefined)
-    setReviewScan(false)
-    setCropDone(false)
     setScanTarget(undefined)
   }
 
+  async function leaveScanDraft() {
+    try { await scanDraft.lastWrite.current }
+    catch { setActionProblem('The draft could not be saved on this device. Keep this tab open to resume it.') }
+    closeScan()
+  }
+
   function startScan(mode: ScanTarget['mode'], destination?: Note) {
+    if (mode === 'text' && scanDraft.status === 'loading') return
+    if (mode === 'text' && scanDraft.current.current) { resumeDraft(); return }
     if (!destination && !libraryRef.current?.subjects.length) { editSubject('new'); return }
     setScanConfirmation(undefined)
     setScanTarget({ note: destination?.id, after: destination ? activeBlock : null, mode })
   }
 
-  function insertScannedText(target: ScanTarget, pages: TextResult[]) {
-    const blocks = pages.flatMap(page => page.parts.map(part => textBlock(part.style, part.text)))
+  function saveDraft(patch: Partial<ScanDraft> & Pick<ScanDraft, 'stage' | 'files'>) {
+    if (!scanTarget) return
+    const previous = scanDraft.current.current
+    if (!patch.files.length) {
+      if (previous) void scanDraft.change().catch(() => {})
+      return
+    }
+    const value = previous ?? {
+      id: id(), version: '', note: scanTarget.note, after: scanTarget.after,
+      lecture: scanTarget.lecture, subject: view,
+    }
+    void scanDraft.change({ ...value, ...patch }).catch(() => {})
+  }
+
+  function resumeDraft() {
+    const draft = scanDraft.current.current
+    const current = libraryRef.current
+    if (!draft || !current) return
+    const alreadyAdded = current.notes.some(note => note.blocks.some(block => block.id === draft.id + ':0'))
+    if (alreadyAdded) {
+      if (saveState === 'saved') void scanDraft.change().catch(() => {})
+      else setActionProblem('The scan is in your notebook. Keep this tab open until the notebook saves.')
+      return
+    }
+    const destination = current.notes.find(note => note.id === draft.note)
+    if (!destination && !current.subjects.length) { editSubject('new'); return }
+    if (destination) {
+      if (view !== 'all' && view !== destination.subjectId) setView('all')
+      launchNote(destination.id)
+    }
+    setScanTarget({ note: destination?.id, after: destination ? draft.after : null, mode: 'text', lecture: draft.lecture })
+    if (draft.stage !== 'collect') setScanFiles(draft.files)
+  }
+
+  async function insertScannedText(target: ScanTarget, pages: TextResult[]) {
+    const draft = scanDraft.current.current
+    const blocks = pages.flatMap(page => page.parts).map((part, position) => ({
+      id: draft ? draft.id + ':' + position : id(), kind: 'text' as const, style: part.style, text: part.text,
+    }))
     const last = blocks.at(-1)
     if (!last) return
-    const noteId = target.note ?? createNote(blocks)?.id
+    const noteId = target.note ?? createNote(blocks, draft?.subject)?.id
     if (!noteId) return
     if (target.note) insertBlocks(noteId, target.after, blocks)
     const inserted = blocks.map(block => block.id)
-    setScanTarget(current => current ? { ...current, note: noteId, after: last.id, inserted } : current)
+    closeScan()
     setActiveBlock(last.id)
     setUndo({ kind: 'scan', note: noteId, blocks: inserted })
     setUndoMessage(undefined)
@@ -554,6 +602,13 @@ export function App() {
       block: blocks[0].id,
       message: pages.length === 1 ? 'Text added to note' : 'Text added from ' + pages.length + ' photos',
     })
+    const saved = notebookWrite.current
+    if (draft && storageAvailable.current && saved) {
+      try {
+        await saved
+        if (scanDraft.current.current?.id === draft.id) await scanDraft.change()
+      } catch { /* Keep the draft available if the note could not be saved. */ }
+    }
   }
 
   async function editScan(noteId: string, scan: ScanBlock, replace: boolean) {
@@ -693,8 +748,11 @@ export function App() {
           </header>
           <div className="notes-create">
             <button className="button primary new-note-action" onClick={newNote} disabled={!library}><Plus size={17} /> New note</button>
-            <button className="button secondary" aria-label="Scan to new note" onClick={() => startScan('text')} disabled={!library}><ScanLine size={17} /> Scan</button>
+            <button className="button secondary" aria-label={scanDraft.draft ? 'Resume scan draft' : 'Scan to new note'} onClick={() => startScan('text')} disabled={!library || scanDraft.status === 'loading'}><ScanLine size={17} /> Scan</button>
           </div>
+          {scanDraft.draft && !scanTarget && <DraftCard draft={scanDraft.draft} failed={scanDraft.status === 'error'}
+            note={library?.notes.find(note => note.id === scanDraft.draft?.note)?.title}
+            onResume={resumeDraft} onDiscard={() => setDiscardDraft(true)} />}
           <div className="search-field">
             <Search size={17} aria-hidden="true" />
             <input ref={searchInput} type="search" value={query} onChange={event => setQuery(event.target.value)}
@@ -732,6 +790,11 @@ export function App() {
           </div>
         </section>
         <div className="editor-column">
+          {scanDraft.draft && !scanTarget && <div className="editor-scan-draft">
+            <DraftCard draft={scanDraft.draft} failed={scanDraft.status === 'error'}
+              note={library?.notes.find(note => note.id === scanDraft.draft?.note)?.title}
+              onResume={resumeDraft} onDiscard={() => setDiscardDraft(true)} />
+          </div>}
           {note ? <Editor key={note.id} note={note} subjects={subjects} active={activeBlock} onFocus={setActiveBlock}
             onChange={patch => updateNote(note.id, () => patch)} onBlock={(blockId, patch) => updateBlock(note.id, blockId, patch)}
             onContinue={(block, start, end) => continueBlock(note.id, block, start, end)}
@@ -791,17 +854,30 @@ export function App() {
       <div className="modal-footer"><button className="button secondary" onClick={() => setDeleteNote(undefined)}>Cancel</button>
         <button className="button danger" onClick={() => removeNote(deleteNote)}>Delete note</button></div>
     </Modal>}
+    {discardDraft && <Modal title="Discard scan draft?" onClose={() => setDiscardDraft(false)}>
+      <div className="modal-body"><p className="help">This removes the draft photos, crops, and text edits from this device.</p></div>
+      <footer className="modal-footer">
+        <button className="button secondary" onClick={() => setDiscardDraft(false)}>Keep draft</button>
+        <button className="button danger" onClick={() => { setDiscardDraft(false); void scanDraft.change().catch(() => {}) }}>Discard draft</button>
+      </footer>
+    </Modal>}
     {scanTarget && !scanFiles && (scanTarget.lecture
-      ? <LecturePicker onClose={closeScan} onFiles={files => { setReviewScan(true); setScanFiles(files) }} />
-      : <ScanPicker onClose={closeScan} onFiles={(files, review) => { setReviewScan(review); setScanFiles(files) }}
-          single={Boolean(scanTarget.replace)} toText={scanTarget.mode === 'text'} newNote={!scanTarget.note}
+      ? <LecturePicker initialFiles={scanDraft.draft?.files} onChange={files => saveDraft({ stage: 'collect', files })}
+          onClose={() => void leaveScanDraft()} onFiles={files => { saveDraft({ stage: 'crop', files }); setScanFiles(files) }} />
+      : <ScanPicker onClose={closeScan} onFiles={(files, review) => {
+          if (scanTarget.mode === 'text') saveDraft({ stage: 'crop', files, autoAdd: !review })
+          setScanFiles(files)
+        }} single={Boolean(scanTarget.replace)} toText={scanTarget.mode === 'text'} newNote={!scanTarget.note}
           onLecture={scanTarget.mode === 'text' ? () => setScanTarget({ ...scanTarget, lecture: true }) : undefined} />)}
-    {scanTarget?.mode === 'text' && scanFiles && !cropDone && <Scanner files={scanFiles} onClose={closeScan}
-      onPrepared={files => { setScanFiles(files); setCropDone(true) }} />}
-    {scanTarget && scanFiles && (scanTarget.mode === 'text'
-      ? cropDone && <ScanToText files={scanFiles} review={reviewScan} newNote={!scanTarget.note} lecture={scanTarget.lecture} onClose={closeScan} onInsert={pages => insertScannedText(scanTarget, pages)}
-          onPictures={files => { setScanTarget(current => current ? { ...current, mode: 'picture' } : current); setScanFiles(files) }} />
-      : <Scanner files={scanFiles} onPage={attachScan} onClose={closeScan} replacing={Boolean(scanTarget.replace)} />)}
+    {scanTarget?.mode === 'text' && scanFiles && scanDraft.draft?.stage === 'crop' && <Scanner files={scanFiles}
+      closeLabel="Save draft & exit" crop={scanDraft.draft.crop} onCrop={crop => saveDraft({ stage: 'crop', files: scanFiles, crop })}
+      onClose={() => void leaveScanDraft()} onPrepared={files => { saveDraft({ stage: 'read', files, crop: undefined }); setScanFiles(files) }} />}
+    {scanTarget?.mode === 'text' && scanFiles && (scanDraft.draft?.stage === 'read' || scanDraft.draft?.stage === 'review') &&
+      <ScanToText files={scanFiles} autoAdd={scanDraft.draft.autoAdd} initial={scanDraft.draft.text} newNote={!scanTarget.note} lecture={scanTarget.lecture}
+        onReview={(files, text) => saveDraft({ stage: 'review', files, text })}
+        onClose={() => void leaveScanDraft()} onInsert={pages => void insertScannedText(scanTarget, pages)} />}
+    {scanTarget?.mode === 'picture' && scanFiles &&
+      <Scanner files={scanFiles} onPage={attachScan} onClose={closeScan} replacing={Boolean(scanTarget.replace)} />}
     {ocr && <Ocr scan={ocr.scan} onClose={() => setOcr(undefined)} onInsert={parts => {
       const blocks = parts.map(part => textBlock(part.style, part.text))
       insertBlocks(ocr.note, ocr.scan.id, blocks)
