@@ -63,14 +63,14 @@ export function canvasBlob(surface: HTMLCanvasElement, quality: number) {
   })
 }
 
-export async function processPage(image: HTMLImageElement, rotation: number, points: Point[], filter: Filter) {
-  const { surface, context } = drawRotated(image, rotation)
+export async function processPage(image: HTMLImageElement, rotation: number, points: Point[], filter: Filter, limit = 1800) {
+  const { surface, context } = drawRotated(image, rotation, limit)
   const { width, height } = surface
   const source = context.getImageData(0, 0, width, height).data
   const distance = (a: Point, b: Point) => Math.hypot((a.x - b.x) * width, (a.y - b.y) * height)
   const [a, b, c, d] = points
-  const outputWidth = Math.min(1800, Math.round(Math.max(distance(a, b), distance(d, c))))
-  const outputHeight = Math.min(1800, Math.round(Math.max(distance(a, d), distance(b, c))))
+  const outputWidth = Math.min(limit, Math.round(Math.max(distance(a, b), distance(d, c))))
+  const outputHeight = Math.min(limit, Math.round(Math.max(distance(a, d), distance(b, c))))
   if (outputWidth < 8 || outputHeight < 8) throw new Error('The selected crop is too small.')
   const map = cropMapping(points)
   const target = canvas(outputWidth, outputHeight)

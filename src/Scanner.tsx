@@ -12,7 +12,7 @@ export function ScanPicker({ onClose, onFiles, single, toText, newNote = false, 
   return <Modal title={single ? 'Replace scanned page' : toText ? 'Scan to text' : 'Add pictures'} onClose={onClose}>
     <div className="modal-body">
       <p className="help">{toText
-        ? newNote ? 'Turn a photo into editable text in a new note.' : 'Turn a photo into editable text in this note.'
+        ? newNote ? 'Crop a photo, then turn it into editable text in a new note.' : 'Crop a photo, then turn it into editable text in this note.'
         : 'Take a picture or choose images to attach to your note.'}</p>
       <div className="choice-grid">
         <button className="choice-button" onClick={() => camera.current?.click()}><Camera size={23} /> Take a photo</button>
@@ -30,9 +30,13 @@ export function ScanPicker({ onClose, onFiles, single, toText, newNote = false, 
   </Modal>
 }
 
-export function Scanner({ files, onPage, onClose, replacing, correcting = false }: {
-  files: File[]; onPage: (blob: Blob, name: string) => Promise<void>; onClose: () => void; replacing: boolean; correcting?: boolean
-}) {
+type ScannerProps = { files: File[]; onClose: () => void } & (
+  { onPrepared: (files: File[]) => void; onPage?: never; replacing?: never; correcting?: never } |
+  { onPage: (blob: Blob, name: string) => Promise<void>; onPrepared?: never; replacing: boolean; correcting?: boolean }
+)
+
+export function Scanner({ files, onPage, onClose, onPrepared, replacing, correcting = false }: ScannerProps) {
+  const [prepared, setPrepared] = useState<File[]>([])
   const [index, setIndex] = useState(0)
   const [image, setImage] = useState<HTMLImageElement>()
   const [rotation, setRotation] = useState(0)
@@ -76,23 +80,45 @@ export function Scanner({ files, onPage, onClose, replacing, correcting = false 
     setError('')
     setIndex(index + 1)
   }
+  function preparePage(photo: File) {
+    const ready = [...prepared, photo]
+    if (ready.length === files.length) {
+      onPrepared?.(ready)
+    } else {
+      setPrepared(ready)
+      next()
+    }
+  }
+
   const save = async () => {
     if (!image || busy) return
     setBusy(true)
     setError('')
     try {
-      const blob = await processPage(image, rotation, points, filter)
-      await onPage(blob, file.name.replace(/\.[^.]+$/, ''))
-      next()
+      const name = file.name.replace(/\.[^.]+$/, '')
+      if (onPrepared) {
+        const unchanged = rotation % 4 === 0 && filter === 'original'
+          && fullPage().every((point, index) => point.x === points[index].x && point.y === points[index].y)
+        if (unchanged) preparePage(file)
+        else {
+          const blob = await processPage(image, rotation, points, filter, 2400)
+          preparePage(new File([blob], name + '.jpg', { type: blob.type }))
+        }
+      } else {
+        const blob = await processPage(image, rotation, points, filter, correcting ? 2400 : undefined)
+        await onPage(blob, name)
+        next()
+      }
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'The scan could not be saved.')
     } finally {
       setBusy(false)
     }
   }
-  return <Modal title={correcting ? 'Crop or rotate photo' : replacing ? 'Edit scanned page' : 'Adjust scan'} onClose={() => { if (!busy) onClose() }} wide>
+  return <Modal title={onPrepared ? 'Crop before scanning' : correcting ? 'Crop or rotate photo' : replacing ? 'Edit scanned page' : 'Adjust scan'} onClose={() => { if (!busy) onClose() }} wide>
     <div className="modal-body scanner-body">
       <div className="scan-meta"><ScanLine size={15} /> Page {index + 1} of {files.length}<span>{file.name}</span></div>
+      {onPrepared && <p className="help">Drag the four corners around the text you want to read.</p>}
       <div className="crop-stage">
         {image ? <div className="crop-bounds" ref={bounds}>
           <canvas ref={view} className={'crop-image filter-' + filter} aria-label="Scan preview" />
@@ -124,12 +150,23 @@ export function Scanner({ files, onPage, onClose, replacing, correcting = false 
           <button className="icon-button bordered" title="Reset crop" aria-label="Reset crop" onClick={() => setPoints(fullPage())}><Crop size={17} /></button>
         </div>
       </div>
-      <p className="help">Drag the corner handles to crop and straighten the page.</p>
+      {onPrepared && index < files.length - 1 && <button type="button" className="scan-use-originals" disabled={busy}
+        onClick={() => onPrepared([...prepared, ...files.slice(index)])}>
+        {index === 0 ? 'Scan all original photos' : 'Scan remaining original photos'}
+      </button>}
+      {!onPrepared && <p className="help">Drag the corner handles to crop and straighten the page.</p>}
       {error && <p className="error-message" role="alert">{error}</p>}
     </div>
     <footer className="modal-footer">
+      {onPrepared ? <>
+        <button className="button secondary" disabled={busy} onClick={() => preparePage(file)}>Use original</button>
+        <button className="button primary" disabled={!image || busy} onClick={save}><Crop size={16} />
+          {busy ? 'Preparing photo…' : index === files.length - 1 ? 'Crop and scan' : 'Apply crop'}
+        </button>
+      </> : <>
       <button className="button secondary" disabled={busy} onClick={next}>{files.length > 1 ? 'Skip page' : 'Cancel'}</button>
       <button className="button primary" disabled={!image || busy} onClick={save}><Check size={16} />{busy ? (correcting ? 'Reading photo…' : 'Saving…') : correcting ? 'Read this photo' : replacing ? 'Save scan' : 'Add to note'}</button>
+      </>}
     </footer>
   </Modal>
 }

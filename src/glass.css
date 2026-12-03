@@ -673,3 +673,15 @@ body {
   .study-start-actions .button { justify-content: center; }
   .editor-toolbar > button:last-child { grid-column: 1 / -1; }
 }
+
+.scan-use-originals {
+  min-height: 42px;
+  padding: 5px 3px;
+  border: 0;
+  background: transparent;
+  color: var(--violet-dark);
+  font-size: .875rem;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

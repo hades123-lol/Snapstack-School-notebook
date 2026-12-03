@@ -92,6 +92,7 @@ export function App() {
   const [deleteSubject, setDeleteSubject] = useState<{ subject: Subject; destination: string }>()
   const [scanTarget, setScanTarget] = useState<ScanTarget>()
   const [scanFiles, setScanFiles] = useState<File[]>()
+  const [cropDone, setCropDone] = useState(false)
   const [reviewScan, setReviewScan] = useState(false)
   const [scanConfirmation, setScanConfirmation] = useState<{ note: string; block: string; message: string }>()
   const [ocr, setOcr] = useState<{ note: string; scan: ScanBlock }>()
@@ -526,6 +527,7 @@ export function App() {
   function closeScan() {
     setScanFiles(undefined)
     setReviewScan(false)
+    setCropDone(false)
     setScanTarget(undefined)
   }
 
@@ -794,8 +796,10 @@ export function App() {
       : <ScanPicker onClose={closeScan} onFiles={(files, review) => { setReviewScan(review); setScanFiles(files) }}
           single={Boolean(scanTarget.replace)} toText={scanTarget.mode === 'text'} newNote={!scanTarget.note}
           onLecture={scanTarget.mode === 'text' ? () => setScanTarget({ ...scanTarget, lecture: true }) : undefined} />)}
+    {scanTarget?.mode === 'text' && scanFiles && !cropDone && <Scanner files={scanFiles} onClose={closeScan}
+      onPrepared={files => { setScanFiles(files); setCropDone(true) }} />}
     {scanTarget && scanFiles && (scanTarget.mode === 'text'
-      ? <ScanToText files={scanFiles} review={reviewScan} newNote={!scanTarget.note} lecture={scanTarget.lecture} onClose={closeScan} onInsert={pages => insertScannedText(scanTarget, pages)}
+      ? cropDone && <ScanToText files={scanFiles} review={reviewScan} newNote={!scanTarget.note} lecture={scanTarget.lecture} onClose={closeScan} onInsert={pages => insertScannedText(scanTarget, pages)}
           onPictures={files => { setScanTarget(current => current ? { ...current, mode: 'picture' } : current); setScanFiles(files) }} />
       : <Scanner files={scanFiles} onPage={attachScan} onClose={closeScan} replacing={Boolean(scanTarget.replace)} />)}
     {ocr && <Ocr scan={ocr.scan} onClose={() => setOcr(undefined)} onInsert={parts => {

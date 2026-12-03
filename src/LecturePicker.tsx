@@ -40,7 +40,7 @@ export function LecturePicker({ onClose, onFiles }: { onClose: () => void; onFil
 
   return <Modal title="Scan an entire lecture" onClose={onClose}>
     <div className="modal-body">
-      <p className="help">Take photos one at a time or add several from your gallery. Put them in slide order, then review the text before adding it to your note.</p>
+      <p className="help">Take photos one at a time or add several from your gallery. Put them in slide order. You can crop each photo before scanning.</p>
       <div className="choice-grid">
         <button type="button" className="choice-button" onClick={() => camera.current?.click()}><Camera size={23} /> Take a photo</button>
         <button type="button" className="choice-button" onClick={() => gallery.current?.click()}><ImagePlus size={23} /> Choose images</button>
@@ -65,7 +65,7 @@ export function LecturePicker({ onClose, onFiles }: { onClose: () => void; onFil
     </div>
     <footer className="modal-footer">
       <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-      <button type="button" className="button primary" onClick={() => onFiles(slides.map(slide => slide.file))} disabled={!slides.length}><ScanLine size={16} /> Scan slides</button>
+      <button type="button" className="button primary" onClick={() => onFiles(slides.map(slide => slide.file))} disabled={!slides.length}><ScanLine size={16} /> Continue to crop</button>
     </footer>
   </Modal>
 }
