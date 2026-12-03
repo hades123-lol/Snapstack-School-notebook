@@ -419,6 +419,13 @@ body {
 .study-review-card { min-height: 153px; align-content: center; gap: 12px; padding: clamp(14px, 3vw, 22px); animation: note-appear var(--motion-panel) var(--motion-ease) both; }
 .study-prompt { margin: 0; width: 100%; font-size: clamp(1.2rem, 3.7vw, 1.65rem); line-height: 1.42; font-weight: 720; white-space: pre-wrap; overflow-wrap: anywhere; }
 .study-prompt:focus { outline: 0; }
+.study-response, .study-feedback { width: 100%; min-width: 0; }
+.study-response .field textarea { width: 100%; min-height: 70px; resize: vertical; }
+.study-feedback { display: grid; gap: 8px; }
+.study-feedback:focus-visible { outline: 2px solid var(--violet); outline-offset: 4px; border-radius: 8px; }
+.study-match { margin: 0; color: var(--ink); font-size: .875rem; font-weight: 650; }
+.study-match-correct { color: #256552; }
+.study-review-card .study-attempt { background: #edf2fb; color: var(--ink); }
 .study-review-card .study-answer { width: 100%; overflow-wrap: anywhere; }
 .study-answer span { display: block; margin-bottom: 2px; font-size: 12px; font-weight: 720; }
 .study-results { display: grid; gap: 12px; }

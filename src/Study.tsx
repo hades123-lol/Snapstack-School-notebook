@@ -36,6 +36,10 @@ export function FlashcardEditor({ note, source, selection, onSave, onClose }: {
   </Modal>
 }
 
+function normalizeAnswer(answer: string) {
+  return answer.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
 type ReviewItem = { id: string; retry: boolean }
 type Session = {
   queue: ReviewItem[]
@@ -60,10 +64,12 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
   const [note, setNote] = useState(initialNote ?? '')
   const [tab, setTab] = useState<'review' | 'cards'>('review')
   const [session, setSession] = useState<Session>()
-  const [revealed, setRevealed] = useState(false)
+  const [response, setResponse] = useState('')
+  const [result, setResult] = useState<'checked' | 'revealed'>()
   const [removing, setRemoving] = useState<string>()
   const [draft, setDraft] = useState<CardDraft>()
   const prompt = useRef<HTMLParagraphElement>(null)
+  const feedback = useRef<HTMLDivElement>(null)
   const selectedSubject = subjects.some(item => item.id === subject) ? subject : ''
   const subjectNames = new Map(subjects.map(item => [item.id, item.name]))
   const scopedNotes = notes.filter(item => !selectedSubject || item.subjectId === selectedSubject)
@@ -81,15 +87,21 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
     prompt.current?.focus({ preventScroll: true })
   }, [session?.index])
 
+  useEffect(() => {
+    if (result) feedback.current?.focus()
+  }, [result])
+
   function start(ids: string[]) {
-    setRevealed(false)
+    setResponse('')
+    setResult(undefined)
     setSession({ queue: ids.map(id => ({ id, retry: false })), index: 0, initialCount: ids.length, remembered: 0, deferred: [] })
   }
 
   function grade(remembered: boolean) {
-    if (!session || !item || !active || !revealed) return
+    if (!session || !item || !active || !result) return
     onUpdate(gradeCard(active, remembered))
-    setRevealed(false)
+    setResponse('')
+    setResult(undefined)
     setSession({
       ...session,
       index: session.index + 1,
@@ -107,6 +119,7 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
   if (session) {
     const finished = !item || !active
     const currentNote = active && notesById.get(active.noteId)
+    const matches = result === 'checked' && active && normalizeAnswer(response) === normalizeAnswer(active.answer)
     const progress = item?.retry
       ? 'Retry ' + (session.index - session.initialCount + 1) + ' of ' + (session.queue.length - session.initialCount)
       : 'Card ' + (session.index + 1) + ' of ' + session.initialCount
@@ -125,7 +138,21 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
           <progress className="scan-progress" aria-label={progress} max={session.queue.length} value={session.index + 1} />
           <div className="study-card study-review-card" key={session.index}>
             <p className="study-prompt" ref={prompt} tabIndex={-1}>{active.prompt}</p>
-            {revealed && <div className="study-answer" role="status"><span>Answer</span>{active.answer}</div>}
+            {result ? <div className="study-feedback" ref={feedback} tabIndex={-1}>
+              {result === 'checked' && <>
+                <p className={'study-match' + (matches ? ' study-match-correct' : '')}>{matches ? 'Answer matched' : 'Compare your answer with the saved one'}</p>
+                <div className="study-answer study-attempt"><span>Your answer</span>{response.trim()}</div>
+              </>}
+              <div className="study-answer"><span>Saved answer</span>{active.answer}</div>
+            </div> : <form id="study-answer-form" className="study-response feature-fields" onSubmit={event => {
+              event.preventDefault()
+              if (response.trim()) setResult('checked')
+            }}>
+              <label className="field">Your answer
+                <textarea value={response} onChange={event => setResponse(event.target.value)}
+                  rows={2} maxLength={2500} autoComplete="off" spellCheck={false} />
+              </label>
+            </form>}
           </div>
         </section>}
       </div>
@@ -133,10 +160,13 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
         {finished ? <>
           <button className="button secondary" onClick={() => setSession(undefined)}>Back to Study</button>
           {!!session.deferred.length && <button className="button primary" onClick={() => start(session.deferred)}>Retry missed cards</button>}
-        </> : revealed ? <>
+        </> : result ? <>
           <button className="button secondary" onClick={() => grade(false)}><RotateCcw size={16} /> Review again</button>
           <button className="button primary" onClick={() => grade(true)}>Got it</button>
-        </> : <button className="button primary" onClick={() => setRevealed(true)}>Reveal answer</button>}
+        </> : <>
+          <button className="button secondary" type="button" onClick={() => setResult('revealed')}>Reveal answer</button>
+          <button className="button primary" type="submit" form="study-answer-form" disabled={!response.trim()}>Check answer</button>
+        </>}
       </footer>
     </section>
   }

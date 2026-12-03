@@ -37,7 +37,7 @@ export function InfoDialog({ page, onClose }: { page: InfoPage; onClose: () => v
         </section>
         <section>
           <h3>Review for class</h3>
-          <p>Open a note and choose <strong>Summarize</strong> for key points. In <strong>Study</strong>, choose <strong>Generate flashcards</strong> and pick the notes you want to review. Check the suggested cards before adding them.</p>
+          <p>Open a note and choose <strong>Summarize</strong> for key points. In <strong>Study</strong>, choose <strong>Generate flashcards</strong> and pick the notes you want to review. Check the suggested cards before adding them. In a review session, type your answer and choose <strong>Check answer</strong> to compare it with the saved answer.</p>
         </section>
         <section>
           <h3>Export, back up, or recover notes</h3>
