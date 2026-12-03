@@ -20,13 +20,18 @@ export function Menu({ label, children }: { label: string; children: ReactNode }
     document.addEventListener('pointerdown', close)
     return () => document.removeEventListener('pointerdown', close)
   }, [])
-  return <details className="action-menu" ref={ref} onKeyDown={event => { if (event.key === 'Escape') ref.current?.removeAttribute('open') }}>
+  return <details className="action-menu" ref={ref} onKeyDown={event => {
+    if (event.key !== 'Escape' || !ref.current?.open) return
+    event.preventDefault()
+    ref.current.open = false
+    ref.current.querySelector('summary')?.focus()
+  }}>
     <summary className="icon-button" aria-label={label}><MoreHorizontal size={19} /></summary>
     <div className="menu-panel" onClick={() => ref.current?.removeAttribute('open')}>{children}</div>
   </details>
 }
 
-function TextEntry({ block, onText, onCheck, onFocus }: { block: TextBlock; onText: (value: string) => void; onCheck: () => void; onFocus: () => void }) {
+function useFittedTextarea(text: string, style?: TextStyle) {
   const ref = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
     const area = ref.current
@@ -46,13 +51,30 @@ function TextEntry({ block, onText, onCheck, onFocus }: { block: TextBlock; onTe
     })
     observer.observe(container)
     return () => observer.disconnect()
-  }, [block.text, block.style])
+  }, [text, style])
+  return ref
+}
+
+function TextEntry({ block, onText, onCheck, onFocus, onContinue }: {
+  block: TextBlock
+  onText: (value: string) => void
+  onCheck: () => void
+  onFocus: () => void
+  onContinue: (start: number, end: number) => void
+}) {
+  const ref = useFittedTextarea(block.text, block.style)
   return <div className={'text-entry type-' + block.style + (block.checked && block.style === 'check' ? ' line-done' : '')}>
     {block.style === 'check' && <input type="checkbox" checked={Boolean(block.checked)} aria-label={'Mark complete: ' + (block.text || 'checklist item')} onChange={onCheck} />}
     {block.style === 'bullet' && <span className="note-bullet" aria-hidden />}
     <textarea ref={ref} data-block={block.id} rows={1} aria-label={block.style === 'text' ? 'Note text' : 'Note ' + block.style}
       placeholder={{ text: 'Start writing…', heading: 'Heading', bullet: 'List item', check: 'To-do item', highlight: 'Something to remember…' }[block.style]}
-      value={block.text} onFocus={onFocus} onChange={event => onText(event.target.value)} />
+      value={block.text} onFocus={onFocus} onChange={event => onText(event.target.value)}
+      onKeyDown={event => {
+        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+        if (block.style === 'text' || block.style === 'highlight') return
+        event.preventDefault()
+        onContinue(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+      }} />
   </div>
 }
 
@@ -85,6 +107,7 @@ type EditorProps = {
   onFocus: (block: string) => void
   onChange: (patch: Partial<Note>) => void
   onBlock: (id: string, patch: Partial<TextBlock>) => void
+  onContinue: (block: TextBlock, start: number, end: number) => void
   onAdd: (style?: TextStyle) => void
   onStyle: (style: TextStyle) => void
   onMove: (id: string, delta: number) => void
@@ -95,12 +118,14 @@ type EditorProps = {
   onOcr: (scan: ScanBlock) => void
   onExport: () => void
   onDelete: () => void
+  scanMessage?: string
 }
 export function Editor(props: EditorProps) {
   const { note, subjects, active } = props
   const [tag, setTag] = useState('')
   const [tagOpen, setTagOpen] = useState(false)
   const tagInput = useRef<HTMLInputElement>(null)
+  const titleInput = useFittedTextarea(note.title)
   const subject = subjects.find(item => item.id === note.subjectId)
   const selected = note.blocks.find(block => block.id === active)
   const addTag = () => {
@@ -129,8 +154,9 @@ export function Editor(props: EditorProps) {
       </div>
     </header>
     <div className="editor-heading">
-      <input className="note-title" aria-label="Note title" placeholder="Untitled note" value={note.title}
-        onChange={event => props.onChange({ title: event.target.value })} />
+      <textarea ref={titleInput} rows={1} className="note-title" aria-label="Note title" placeholder="Untitled note" value={note.title}
+        onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault() }}
+        onChange={event => props.onChange({ title: event.target.value.replace(/[\r\n]+/g, ' ') })} />
       <div className="note-meta"><CalendarDays size={14} /> {longDate(note.updatedAt)}</div>
       <div className="tag-row">
         {note.tags.map(value => <button key={value} className="tag" title={'Remove tag ' + value} aria-label={'Remove tag ' + value}
@@ -142,18 +168,23 @@ export function Editor(props: EditorProps) {
         </form> : <button className="tag tag-add" onClick={() => setTagOpen(true)}><Plus size={13} /> Add tag</button>}
       </div>
     </div>
-    <div className="editor-toolbar" aria-label="Text formatting">
-      {textStyles.map(({ id, label, icon: Icon }) => <button key={id} className="icon-button toolbar-button"
-        title={label} aria-label={label} aria-pressed={selected?.kind === 'text' && selected.style === id}
-        onClick={() => props.onStyle(id)}><Icon size={18} /></button>)}
-      <span className="toolbar-divider" />
-      <button className="toolbar-scan" onClick={props.onScan}><ScanText size={17} /> Scan to text</button>
-      <button className="toolbar-scan" onClick={props.onPictures}><FileImage size={17} /> Add picture</button>
+    <div className="editor-toolbar" aria-label="Note tools">
+      <div className="toolbar-format" role="group" aria-label="Text formatting">
+        {textStyles.map(({ id, label, icon: Icon }) => <button key={id} className="icon-button toolbar-button"
+          title={label} aria-label={label} aria-pressed={selected?.kind === 'text' && selected.style === id}
+          onClick={() => props.onStyle(id)}><Icon size={18} /></button>)}
+      </div>
+      <div className="toolbar-media">
+        <button className="toolbar-scan scan-text-action" onClick={props.onScan}><ScanText size={17} /> Scan to text</button>
+        <button className="toolbar-scan" onClick={props.onPictures}><FileImage size={17} /> Add picture</button>
+      </div>
     </div>
+    {props.scanMessage && <div className="scan-confirmation" role="status"><ScanText size={15} />{props.scanMessage}</div>}
     <div className="note-content" aria-label={'Contents of ' + titleOf(note)}>
       {note.blocks.map((block, index) => <div key={block.id} className={'note-block ' + (active === block.id ? 'active-block' : '')}>
         {block.kind === 'text' ? <TextEntry block={block} onFocus={() => props.onFocus(block.id)}
-          onText={text => props.onBlock(block.id, { text })} onCheck={() => props.onBlock(block.id, { checked: !block.checked })} /> :
+          onText={text => props.onBlock(block.id, { text })} onCheck={() => props.onBlock(block.id, { checked: !block.checked })}
+          onContinue={(start, end) => props.onContinue(block, start, end)} /> :
           <figure className="scan-card" onFocus={() => props.onFocus(block.id)}>
             <ScanThumbnail scan={block} />
             <figcaption><span><FileImage size={15} />{block.name || 'Scanned page'}</span>
@@ -173,5 +204,8 @@ export function Editor(props: EditorProps) {
     </div>
   </article>
 }
+
+
+
 
 

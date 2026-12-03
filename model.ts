@@ -32,8 +32,8 @@ export function startingLibrary(): Library {
       pinned: true,
       updatedAt: today.getTime(),
       blocks: [
-        textBlock('text', 'A little space for everything you learn. Start with a blank note, or try editing this one.'),
-        textBlock('heading', 'Make it yours'),
+        textBlock('text', 'Edit this example or choose New note to start your own.'),
+        textBlock('heading', 'First steps'),
         textBlock('check', 'Create a notebook for a subject'),
         textBlock('check', 'Scan a slide to add its text to your note'),
         textBlock('check', 'Export a note as a PDF'),
@@ -54,4 +54,5 @@ export function excerpt(note: Note) {
   return note.blocks.find((block): block is TextBlock => block.kind === 'text' && Boolean(block.text.trim()))?.text
     || (note.blocks.some(block => block.kind === 'scan') ? 'Scanned pages' : 'Empty note')
 }
+
 
