@@ -1,0 +1,14 @@
+# Snapstack
+
+A device-only school notebook built with React, TypeScript, and Vite.
+
+## Run locally
+
+1. Install dependencies with `npm ci`.
+2. Run `npm run dev` to work on the interface.
+3. For installation and offline tests, run `npm run build` and `npm run preview`, then open the printed localhost URL. Wait for **Ready offline** before disconnecting. Use the same origin and port to reopen the same local notebook.
+
+The production `dist/` directory can be served by any static HTTPS host if you want to use the installation flow on a phone. From the browser, use **Install** or **Add to Home Screen**, depending on your device.
+
+Notes and scans are files stored in the browser's private file system. Export important notes as PDFs before clearing site data or changing browsers. Use **Scan to text** to turn photos into editable text in the current note. Use **Add picture** to attach the image itself. The scanner, English OCR, and PDF exporter run in the browser with bundled assets.
+

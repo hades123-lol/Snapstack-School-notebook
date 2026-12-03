@@ -1,0 +1,131 @@
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { Camera, Check, Crop, ImagePlus, RotateCcw, RotateCw, ScanLine } from 'lucide-react'
+import { drawRotated, fullPage, loadImage, processPage, type Filter, type Point } from './image'
+import { Modal } from './ui'
+
+export function ScanPicker({ onClose, onFiles, single, toText }: {
+  onClose: () => void; onFiles: (files: File[]) => void; single: boolean; toText: boolean
+}) {
+  const camera = useRef<HTMLInputElement>(null)
+  const gallery = useRef<HTMLInputElement>(null)
+  return <Modal title={single ? 'Replace scanned page' : toText ? 'Scan to text' : 'Add pictures'} onClose={onClose}>
+    <div className="modal-body">
+      <p className="help">{toText ? 'Photograph a slide or choose photos. The text goes straight into your note.' : 'Take a picture or choose images to attach to your note.'}</p>
+      <div className="choice-grid">
+        <button className="choice-button" onClick={() => camera.current?.click()}><Camera size={23} /> Take a photo</button>
+        <button className="choice-button" onClick={() => gallery.current?.click()}><ImagePlus size={23} /> Choose images</button>
+      </div>
+      <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={event => {
+        if (event.target.files?.length) onFiles(Array.from(event.target.files))
+      }} />
+      <input ref={gallery} type="file" accept="image/*" multiple={!single} hidden onChange={event => {
+        if (event.target.files?.length) onFiles(Array.from(event.target.files))
+      }} />
+    </div>
+  </Modal>
+}
+
+export function Scanner({ files, onPage, onClose, replacing }: {
+  files: File[]; onPage: (blob: Blob, name: string) => Promise<void>; onClose: () => void; replacing: boolean
+}) {
+  const [index, setIndex] = useState(0)
+  const [image, setImage] = useState<HTMLImageElement>()
+  const [rotation, setRotation] = useState(0)
+  const [filter, setFilter] = useState<Filter>('original')
+  const [points, setPoints] = useState(fullPage)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const view = useRef<HTMLCanvasElement>(null)
+  const bounds = useRef<HTMLDivElement>(null)
+  const file = files[index]
+
+  useEffect(() => {
+    let current = true
+    loadImage(file).then(result => { if (current) setImage(result) })
+      .catch(problem => { if (current) setError(problem.message) })
+    return () => { current = false }
+  }, [file])
+
+  useEffect(() => {
+    if (!image || !view.current) return
+    const { surface } = drawRotated(image, rotation, 960)
+    view.current.width = surface.width
+    view.current.height = surface.height
+    view.current.getContext('2d')?.drawImage(surface, 0, 0)
+  }, [image, rotation])
+
+  const move = (corner: number, x: number, y: number) => {
+    const limits = (value: number) => Math.max(0, Math.min(1, value))
+    setPoints(current => current.map((point, i) => i === corner ? { x: limits(x), y: limits(y) } : point))
+  }
+  const track = (event: PointerEvent, corner: number) => {
+    const rect = bounds.current?.getBoundingClientRect()
+    if (rect) move(corner, (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height)
+  }
+  const next = () => {
+    if (index + 1 >= files.length) { onClose(); return }
+    setImage(undefined)
+    setRotation(0)
+    setFilter('original')
+    setPoints(fullPage())
+    setError('')
+    setIndex(index + 1)
+  }
+  const save = async () => {
+    if (!image || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const blob = await processPage(image, rotation, points, filter)
+      await onPage(blob, file.name.replace(/\.[^.]+$/, ''))
+      next()
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'The scan could not be saved.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <Modal title={replacing ? 'Edit scanned page' : 'Adjust scan'} onClose={() => { if (!busy) onClose() }} wide>
+    <div className="modal-body scanner-body">
+      <div className="scan-meta"><ScanLine size={15} /> Page {index + 1} of {files.length}<span>{file.name}</span></div>
+      <div className="crop-stage">
+        {image ? <div className="crop-bounds" ref={bounds}>
+          <canvas ref={view} className={'crop-image filter-' + filter} aria-label="Scan preview" />
+          <svg className="crop-overlay" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+            <polygon points={points.map(point => (point.x * 100) + ',' + (point.y * 100)).join(' ')} />
+          </svg>
+          {points.map((point, corner) => <button key={corner} type="button" className="crop-handle"
+            style={{ left: (point.x * 100) + '%', top: (point.y * 100) + '%' }}
+            aria-label={['Top left crop corner', 'Top right crop corner', 'Bottom right crop corner', 'Bottom left crop corner'][corner]}
+            onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); track(event, corner) }}
+            onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) track(event, corner) }}
+            onKeyDown={event => {
+              const delta: Record<string, Point> = { ArrowLeft: { x: -0.01, y: 0 }, ArrowRight: { x: 0.01, y: 0 }, ArrowUp: { x: 0, y: -0.01 }, ArrowDown: { x: 0, y: 0.01 } }
+              const change = delta[event.key]
+              if (change) { event.preventDefault(); move(corner, point.x + change.x, point.y + change.y) }
+            }} />)}
+        </div> : <p>{error ? 'Preview unavailable' : 'Opening image…'}</p>}
+      </div>
+      <div className="scan-options">
+        <div className="segmented" aria-label="Image filter">
+          {(['original', 'grayscale', 'bw'] as const).map(value => <button key={value} type="button" aria-pressed={filter === value}
+            className={filter === value ? 'selected' : ''} onClick={() => setFilter(value)}>
+            {{ original: 'Original', grayscale: 'Grayscale', bw: 'B&W' }[value]}
+          </button>)}
+        </div>
+        <div className="button-row">
+          <button className="icon-button bordered" title="Rotate left" aria-label="Rotate left" onClick={() => { setRotation(rotation - 1); setPoints(fullPage()) }}><RotateCcw size={17} /></button>
+          <button className="icon-button bordered" title="Rotate right" aria-label="Rotate right" onClick={() => { setRotation(rotation + 1); setPoints(fullPage()) }}><RotateCw size={17} /></button>
+          <button className="icon-button bordered" title="Reset crop" aria-label="Reset crop" onClick={() => setPoints(fullPage())}><Crop size={17} /></button>
+        </div>
+      </div>
+      <p className="help">Drag the corner handles to crop and straighten the page.</p>
+      {error && <p className="error-message" role="alert">{error}</p>}
+    </div>
+    <footer className="modal-footer">
+      <button className="button secondary" disabled={busy} onClick={next}>{files.length > 1 ? 'Skip page' : 'Cancel'}</button>
+      <button className="button primary" disabled={!image || busy} onClick={save}><Check size={16} />{busy ? 'Saving…' : replacing ? 'Save scan' : 'Add to note'}</button>
+    </footer>
+  </Modal>
+}
+
