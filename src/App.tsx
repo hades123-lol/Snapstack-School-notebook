@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Archive, BookOpen, BookOpenCheck, Check, ChevronDown, ChevronLeft, CircleHelp, CloudOff, Download, FileText, HardDrive, LibraryBig, LoaderCircle, Menu as MenuIcon, Pin, Plus, ScanLine, Search, Smartphone, Sparkles, Trash2, X } from 'lucide-react'
+import { Archive, BookOpen, BookOpenCheck, Check, ChevronDown, ChevronLeft, CircleHelp, CloudOff, Download, FileText, HardDrive, LibraryBig, LoaderCircle, Menu as MenuIcon, Pin, Plus, NotebookPen, PackageOpen, ScanLine, Search, Smartphone, Sparkles, Trash2, X } from 'lucide-react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Editor, Menu } from './Editor'
 import { Export } from './Export'
@@ -7,6 +7,9 @@ import { Ocr } from './Ocr'
 import { Scanner, ScanPicker } from './Scanner'
 import { ScanToText } from './ScanToText'
 import { LecturePicker } from './LecturePicker'
+import { Templates } from './Templates'
+import { StudyPacks } from './StudyPacks'
+import { clearShareLink, getSharedPhotos } from './sharedPhotos'
 import { DraftCard } from './DraftCard'
 import { useScanDraft } from './useScanDraft'
 import type { ScanDraft } from './scanDraft'
@@ -102,7 +105,10 @@ export function App() {
   const [ocr, setOcr] = useState<{ note: string; scan: ScanBlock }>()
   const [exportOpen, setExportOpen] = useState(false)
   const [noteSummary, setNoteSummary] = useState<{ note: Note; points: string[] }>()
-  const [featurePanel, setFeaturePanel] = useState<'trash' | 'backup'>()
+  const [featurePanel, setFeaturePanel] = useState<'trash' | 'backup' | 'packs'>()
+  const [templatesOpen, setTemplatesOpen] = useState(false)
+  const [sharedPhotos, setSharedPhotos] = useState<Awaited<ReturnType<typeof getSharedPhotos>>>()
+  const [acceptingShare, setAcceptingShare] = useState(false)
   const [generator, setGenerator] = useState<{ note?: string; subject?: string }>()
   const [studyFocus, setStudyFocus] = useState<{ note: string; subject: string }>()
   const [cardDraft, setCardDraft] = useState<{ note: Note; source: string; selection: string }>()
@@ -120,6 +126,25 @@ export function App() {
     },
     onRegisterError: () => setPwaError(true),
   })
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    const token = params.get('shared')
+    if (!token) {
+      if (params.has('share-error')) {
+        setActionProblem('Couldn’t open the shared photos. Try up to 30 images totaling 64 MB, or choose them in Scan.')
+        clearShareLink()
+      }
+      return
+    }
+    let alive = true
+    void getSharedPhotos(token).then(value => { if (alive) setSharedPhotos(value) }).catch(() => {
+      if (!alive) return
+      setActionProblem('The shared photos couldn’t be opened. Share them again or choose them in Scan.')
+      clearShareLink()
+    })
+    return () => { alive = false }
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -282,10 +307,10 @@ export function App() {
     if (note) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.note-title')?.focus())
   }
 
-  function createNote(blocks: Block[], subject = view) {
+  function createNote(blocks: Block[], subject = view, title = '') {
     const subjectId = libraryRef.current?.subjects.find(item => item.id === subject)?.id || libraryRef.current?.subjects[0]?.id
     if (!subjectId) { editSubject('new'); return }
-    const note: Note = { id: id(), subjectId, title: '', tags: [], pinned: view === 'pinned', updatedAt: Date.now(), blocks }
+    const note: Note = { id: id(), subjectId, title, tags: [], pinned: view === 'pinned', updatedAt: Date.now(), blocks }
     commit(current => ({ ...current, notes: [note, ...current.notes] }))
     setQuery('')
     if (view === 'study' || (view !== 'pinned' && view !== subjectId)) setView('all')
@@ -387,11 +412,11 @@ export function App() {
     openStudy(note)
   }
 
-  async function importNotebook(file: File) {
+  async function importNotebook(file: File, studyPack = false) {
     if (!libraryRef.current) throw new Error('The notebook is still opening.')
     const saved = await restoreBackup(file, libraryRef.current, async snapshot => {
       if (storageAvailable.current) await saveLibrary(snapshot)
-    })
+    }, studyPack ? 'snapstack-study-pack' : undefined)
     libraryRef.current = saved
     setLibrary(saved)
     if (storageAvailable.current) {
@@ -527,6 +552,27 @@ export function App() {
       trash: current.trash?.filter(item => item.note.id !== noteId),
       cards: current.cards?.filter(card => card.noteId !== noteId),
     }))
+  }
+
+  function dismissShare() {
+    const share = sharedPhotos
+    setSharedPhotos(undefined)
+    clearShareLink()
+    void share?.remove().catch(() => {})
+  }
+
+  async function acceptPhotos() {
+    if (!sharedPhotos || scanDraft.current.current || scanDraft.status === 'loading' || acceptingShare) return
+    if (!libraryRef.current?.subjects.length) { editSubject('new'); return }
+    setAcceptingShare(true)
+    const files = sharedPhotos.files
+    try { await scanDraft.change({ id: id(), version: '', after: null, subject: view, stage: 'crop', files }) }
+    catch { setActionProblem('The browser couldn’t save this scan draft. Keep this tab open while you scan.') }
+    dismissShare()
+    setScanConfirmation(undefined)
+    setScanTarget({ after: null, mode: 'text' })
+    setScanFiles(files)
+    setAcceptingShare(false)
   }
 
   function closeScan() {
@@ -750,6 +796,20 @@ export function App() {
             <button className="button primary new-note-action" onClick={newNote} disabled={!library}><Plus size={17} /> New note</button>
             <button className="button secondary" aria-label={scanDraft.draft ? 'Resume scan draft' : 'Scan to new note'} onClick={() => startScan('text')} disabled={!library || scanDraft.status === 'loading'}><ScanLine size={17} /> Scan</button>
           </div>
+          <div className="notes-shortcuts">
+            <button type="button" className="button secondary" disabled={!library} onClick={() => setTemplatesOpen(true)}><NotebookPen size={16} /> Templates</button>
+            <button type="button" className="button secondary" disabled={!library} onClick={() => setFeaturePanel('packs')}><PackageOpen size={16} /> Study packs</button>
+          </div>
+          {sharedPhotos && !scanTarget && <section className="shared-photos-card" aria-label="Shared photos">
+            <div><strong>{sharedPhotos.files.length} {sharedPhotos.files.length === 1 ? 'shared photo' : 'shared photos'}</strong>
+              <p>{scanDraft.draft ? 'Finish or discard your current draft to scan these photos.' : 'Crop and scan into a new note.'}</p>
+            </div>
+            <div className="button-row">
+              <button className="button primary" disabled={acceptingShare || !library || !!scanDraft.draft || scanDraft.status === 'loading'}
+                onClick={() => void acceptPhotos()}>Open shared photos</button>
+              <button className="button secondary" disabled={acceptingShare} onClick={dismissShare}>Dismiss share</button>
+            </div>
+          </section>}
           {scanDraft.draft && !scanTarget && <DraftCard draft={scanDraft.draft} failed={scanDraft.status === 'error'}
             note={library?.notes.find(note => note.id === scanDraft.draft?.note)?.title}
             onResume={resumeDraft} onDiscard={() => setDiscardDraft(true)} />}
@@ -889,6 +949,12 @@ export function App() {
       initialNote={generator.note} initialSubject={generator.subject} onAdd={addGeneratedCards} onClose={() => setGenerator(undefined)} />}
     {featurePanel === 'trash' && library && <Trash entries={library.trash ?? []} onRestore={restoreNote}
       onRemove={permanentlyDeleteNote} onClose={() => setFeaturePanel(undefined)} />}
+    {templatesOpen && <Templates onClose={() => setTemplatesOpen(false)} onCreate={(title, sections) => {
+      setTemplatesOpen(false)
+      createNote(sections.flatMap(section => [textBlock('heading', section), textBlock()]), view, title)
+    }} />}
+    {featurePanel === 'packs' && library && <StudyPacks library={library} current={note}
+      onImport={file => importNotebook(file, true)} onClose={() => setFeaturePanel(undefined)} />}
     {featurePanel === 'backup' && library && <BackupDialog library={library} onImport={importNotebook} onClose={() => setFeaturePanel(undefined)} />}
     {noteSummary && <NoteSummary noteTitle={titleOf(noteSummary.note)} points={noteSummary.points} onAdd={addSummary} onClose={() => setNoteSummary(undefined)} />}
     {exportOpen && library && <Export notes={library.notes} subjects={subjects} cards={library.cards ?? []} current={note} onClose={() => setExportOpen(false)} />}

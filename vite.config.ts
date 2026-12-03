@@ -18,6 +18,12 @@ export default defineConfig({
         start_url: './',
         scope: './',
         display: 'standalone',
+        share_target: {
+          action: './share-in',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: { files: [{ name: 'photos', accept: ['image/*'] }] },
+        },
         background_color: '#e8edff',
         theme_color: '#e8edff',
         icons: [
@@ -27,6 +33,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        importScripts: ['share-target.js'],
+        globIgnores: ['**/share-target.js'],
         globPatterns: ['**/*.{js,mjs,css,html,svg,png,woff,woff2,ttf,wasm,gz,webmanifest}'],
         maximumFileSizeToCacheInBytes: 7 * 1024 * 1024,
       },

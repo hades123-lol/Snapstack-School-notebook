@@ -29,11 +29,11 @@ export function InfoDialog({ page, onClose }: { page: InfoPage; onClose: () => v
       {page === 'guide' ? <>
         <section>
           <h3>Organize your notes</h3>
-          <p>Use <strong>+</strong> next to <strong>Subjects</strong> to add a class. Choose <strong>New note</strong> to start writing. Edits save automatically when browser storage is available. Use <strong>Find in note</strong> to jump to a word and <strong>Undo</strong> after removing a text block or adding a scan.</p>
+          <p>Use <strong>+</strong> next to <strong>Subjects</strong> to add a class. Choose <strong>Templates</strong> for lecture notes, a lab report, a group meeting, or your own layout. Choose <strong>New note</strong> to start writing. Edits save automatically when browser storage is available. Use <strong>Find in note</strong> to jump to a word and <strong>Undo</strong> after removing a text block or adding a scan.</p>
         </section>
         <section>
           <h3>Turn a photo into text</h3>
-          <p>Choose <strong>Scan to text</strong> and take a photo or pick an image. Crop it around the text or choose <strong>Use original</strong>. Check and edit the text before adding it to your note. Choose <strong>Save draft &amp; exit</strong> to continue from <strong>Resume scan</strong> later. Use <strong>Crop or rotate</strong>, <strong>Retake photo</strong>, or <strong>Enhanced scan</strong> to try a different reading of a slide. For a batch, choose <strong>Scan an entire lecture</strong> in the scan menu. Use <strong>Add photo</strong> to keep the original image in the note.</p>
+          <p>Choose <strong>Scan to text</strong> and take a photo or pick an image. Crop it around the text or choose <strong>Use original</strong>. Check and edit the text before adding it to your note. Choose <strong>Save draft &amp; exit</strong> to continue from <strong>Resume scan</strong> later. Use <strong>Crop or rotate</strong>, <strong>Retake photo</strong>, or <strong>Enhanced scan</strong> to try a different reading of a slide. For a batch, choose <strong>Scan an entire lecture</strong> in the scan menu. On supported Android browsers, install Snapstack and choose it from the Gallery or Files share menu to open a photo directly. Use <strong>Add photo</strong> to keep an image in the note.</p>
         </section>
         <section>
           <h3>Review for class</h3>
@@ -42,6 +42,10 @@ export function InfoDialog({ page, onClose }: { page: InfoPage; onClose: () => v
         <section>
           <h3>Export, back up, or recover notes</h3>
           <p>Use <strong>Export PDF</strong> for a copy you can print or share. Choose <strong>Reviewer PDF</strong> there for key points, practice questions, and an answer key. To move or recover a notebook, download a JSON backup from <strong>Backup</strong>, then use <strong>Import backup</strong> in the destination browser. <strong>Recently deleted</strong> lets you recover notes before permanent deletion.</p>
+        </section>
+        <section>
+          <h3>Share notes and flashcards</h3>
+          <p>Open <strong>Study packs</strong> and choose the notes to send. Review what will be included before downloading or sharing the file. A classmate can open <strong>Import pack</strong> to add copies.</p>
         </section>
         <section>
           <h3>Install and use offline</h3>
@@ -54,7 +58,7 @@ export function InfoDialog({ page, onClose }: { page: InfoPage; onClose: () => v
         </section>
         <section>
           <h3>Camera and files</h3>
-          <p>Your browser opens the camera or file picker when you choose to take a photo or select a file. Snapstack reads the files you select and keeps attached copies in your notebook. Exported PDFs and backup files can contain private schoolwork or photos, so check what’s inside before sharing them.</p>
+          <p>Your browser opens the camera or file picker when you choose to take a photo or select a file. Snapstack reads the files you select and keeps attached copies in your notebook. Photos shared to Snapstack wait on this device until you open or dismiss them. Exported PDFs, study packs, and backup files can contain private schoolwork or photos, so check what’s inside before sharing them.</p>
         </section>
         <section>
           <h3>Website hosting</h3>

@@ -708,3 +708,21 @@ body {
   .showing-note .editor-scan-draft { display: block; margin-top: 12px; }
   .editor-scan-draft .scan-draft-card { margin-inline: 0; }
 }
+
+.notes-shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin: -5px 13px 12px; }
+.notes-shortcuts .button { justify-content: center; min-height: 42px; padding: 5px; font-size: .78rem; }
+.notes-shortcuts svg { flex: none; }
+.shared-photos-card { margin: 0 13px 12px; padding: 11px; border: 1px solid var(--line); border-radius: 12px; background: #f4f7ff; }
+.shared-photos-card p { margin: 5px 0 9px; color: var(--muted); font-size: .8125rem; }
+.shared-photos-card .button-row, .template-actions { flex-wrap: wrap; }
+.template-options { display: grid; gap: 6px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.template-options legend { margin-bottom: 7px; font-weight: 650; }
+.template-options label { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 7px 9px; background: #fff9; border: 1px solid var(--line); border-radius: 9px; overflow-wrap: anywhere; }
+.template-options label:has(:checked) { border-color: #a8b4e9; background: #e9edff; }
+.template-options svg { flex: none; color: var(--violet); }
+.template-preview { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #eff4ff; overflow-wrap: anywhere; }
+.template-preview ul { margin: 5px 0 0; padding-left: 19px; color: var(--muted); }
+.pack-notes { margin-top: 0; }
+.pack-notes small { display: block; color: var(--muted); }
+.pack-count { margin: 0; font-size: .875rem; font-weight: 650; color: var(--violet-dark); }
+.study-tabs .button[aria-pressed="true"] { background: var(--soft); color: var(--violet-dark); }

@@ -3,8 +3,10 @@ import { discardScans, readScan, saveScan } from './storage'
 
 export const backupLimit = 96 * 1024 * 1024
 const format = 'snapstack-backup'
+const packFormat = 'snapstack-study-pack'
+type BackupFormat = typeof format | typeof packFormat
 
-type Backup = { format: typeof format; library: Library; images: Record<string, string> }
+type Backup = { format: BackupFormat; library: Library; images: Record<string, string> }
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const isString = (value: unknown): value is string => typeof value === 'string'
 const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value < 8.64e15
@@ -45,7 +47,7 @@ async function encode(blob: Blob) {
   return btoa(chunks.join(''))
 }
 
-export async function makeBackup(library: Library): Promise<Blob> {
+export async function makeBackup(library: Library, kind: BackupFormat = format): Promise<Blob> {
   const images: Record<string, string> = Object.create(null)
   let estimated = new Blob([JSON.stringify(library)]).size
   for (const file of scanNames(library)) {
@@ -54,16 +56,17 @@ export async function makeBackup(library: Library): Promise<Blob> {
     if (estimated > backupLimit) throw new Error('This notebook is too large for a single backup (96 MB).')
     images[file] = await encode(image)
   }
-  const output = new Blob([JSON.stringify({ format, library, images } satisfies Backup)], { type: 'application/json' })
+  const output = new Blob([JSON.stringify({ format: kind, library, images } satisfies Backup)], { type: 'application/json' })
   if (output.size > backupLimit) throw new Error('This notebook is too large for a single backup (96 MB).')
   return output
 }
 
-async function readBackup(file: File): Promise<Backup> {
+async function readBackup(file: File, expected: BackupFormat = format): Promise<Backup> {
+  const chooseFile = expected === packFormat ? 'Choose a Snapstack study pack file.' : 'Choose a Snapstack backup JSON file.'
   if (file.size > backupLimit) throw new Error('This backup is larger than 96 MB.')
   let raw: unknown
-  try { raw = JSON.parse(await file.text()) } catch { throw new Error('Choose a Snapstack backup JSON file.') }
-  if (!isObject(raw) || raw.format !== format || !isObject(raw.library) || !isObject(raw.images)) throw new Error('Choose a Snapstack backup JSON file.')
+  try { raw = JSON.parse(await file.text()) } catch { throw new Error(chooseFile) }
+  if (!isObject(raw) || raw.format !== expected || !isObject(raw.library) || !isObject(raw.images)) throw new Error(chooseFile)
   const value = raw.library
   if (value.version !== 1 || !list(value.subjects, isSubject) || !list(value.notes, isNote)
     || (value.cards !== undefined && !list(value.cards, isCard))
@@ -79,11 +82,11 @@ async function readBackup(file: File): Promise<Backup> {
     if (typeof image !== 'string' || !image.startsWith('/9j/')) throw new Error('A scanned image is missing or damaged in this backup.')
     images[name] = image
   }
-  return { format, library, images }
+  return { format: expected, library, images }
 }
 
-export async function restoreBackup(file: File, current: Library, persist: (library: Library) => Promise<void>) {
-  const source = await readBackup(file)
+export async function restoreBackup(file: File, current: Library, persist: (library: Library) => Promise<void>, kind: BackupFormat = format) {
+  const source = await readBackup(file, kind)
   const noteIds = new Map(allNotes(source.library).map(note => [note.id, id()]))
   const subjectIds = new Map<string, string>()
   const subjects = [...current.subjects]
@@ -119,7 +122,7 @@ export async function restoreBackup(file: File, current: Library, persist: (libr
       trash: [...(current.trash ?? []), ...(source.library.trash ?? []).map(entry => ({ ...entry, note: copyNote(entry.note) }))],
       cards: [...(current.cards ?? []), ...(source.library.cards ?? []).flatMap(card => {
         const noteId = noteIds.get(card.noteId)
-        return noteId ? [{ ...card, id: id(), noteId }] : []
+        return noteId ? [{ ...card, id: id(), noteId, ...(kind === packFormat ? { dueAt: Date.now(), reviewedAt: 0, streak: 0 } : {}) }] : []
       })],
     }
     await persist(library)
@@ -130,3 +133,26 @@ export async function restoreBackup(file: File, current: Library, persist: (libr
   }
 }
 
+
+export function studyPackContents(library: Library, selection: ReadonlySet<string>, photos: boolean): Library {
+  const notes = library.notes.filter(note => selection.has(note.id)).map(note => ({
+    ...note, pinned: false, blocks: note.blocks.filter(block => photos || block.kind === 'text'),
+  }))
+  const subjectIds = new Set(notes.map(note => note.subjectId))
+  const cards = (library.cards ?? []).filter(card => selection.has(card.noteId))
+    .map(card => ({ ...card, reviewedAt: 0, dueAt: 0, streak: 0 }))
+  return { version: 1, notes, subjects: library.subjects.filter(subject => subjectIds.has(subject.id)), cards }
+}
+
+export function makeStudyPack(library: Library) {
+  return makeBackup(library, packFormat)
+}
+
+export async function inspectStudyPack(file: File) {
+  const { library } = await readBackup(file, packFormat)
+  const noteIds = new Set(library.notes.map(note => note.id))
+  if (!library.notes.length || library.trash?.length || library.cards?.some(card => !noteIds.has(card.noteId))) {
+    throw new Error('This study pack contains invalid notes or flashcards.')
+  }
+  return library
+}
