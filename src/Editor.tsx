@@ -117,6 +117,7 @@ type EditorProps = {
   onScanEdit: (scan: ScanBlock, replace: boolean) => void
   onOcr: (scan: ScanBlock) => void
   onFlashcard: (block?: TextBlock) => void
+  onGenerateCards: () => void
   onSummarize: () => void
   onExport: () => void
   onDelete: () => void
@@ -158,6 +159,7 @@ export function Editor(props: EditorProps) {
             aria-label={note.pinned ? 'Unpin note' : 'Pin note'} onClick={() => props.onChange({ pinned: !note.pinned })}><Pin size={18} /></button>
           <Menu label="Note options">
             <button onClick={() => props.onFlashcard(selected?.kind === 'text' ? selected : undefined)}><Layers size={15} /> Make flashcard</button>
+            <button onClick={props.onGenerateCards}><Sparkles size={15} /> Generate flashcards</button>
             <button onClick={props.onExport}><FileText size={15} /> Export this note</button>
             <button className="danger-text" onClick={props.onDelete}><Trash2 size={15} /> Delete note</button>
           </Menu>
@@ -212,6 +214,7 @@ export function Editor(props: EditorProps) {
     </div>
   </article>
 }
+
 
 
 

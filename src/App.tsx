@@ -8,6 +8,8 @@ import { Scanner, ScanPicker } from './Scanner'
 import { ScanToText } from './ScanToText'
 import { NoteSummary } from './NoteSummary'
 import { FlashcardEditor, Study } from './Study'
+import { AutoCards } from './FlashcardGenerator'
+import { cardKey, type CardIdea } from './autoCards'
 import { Trash } from './Trash'
 import { BackupDialog } from './BackupDialog'
 import { restoreBackup } from './backup'
@@ -59,7 +61,9 @@ export function App() {
   const [ocr, setOcr] = useState<{ note: string; scan: ScanBlock }>()
   const [exportOpen, setExportOpen] = useState(false)
   const [noteSummary, setNoteSummary] = useState<{ note: Note; points: string[] }>()
-  const [featurePanel, setFeaturePanel] = useState<'study' | 'trash' | 'backup'>()
+  const [featurePanel, setFeaturePanel] = useState<'trash' | 'backup'>()
+  const [generator, setGenerator] = useState<{ note?: string; subject?: string }>()
+  const [studyFocus, setStudyFocus] = useState<{ note: string; subject: string }>()
   const [cardDraft, setCardDraft] = useState<{ note: Note; source: string; selection: string }>()
   const [installHelp, setInstallHelp] = useState(false)
   const [installEvent, setInstallEvent] = useState<InstallEvent>()
@@ -126,6 +130,7 @@ export function App() {
       if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey)
         || event.shiftKey || event.altKey || drawer || document.querySelector('dialog[open]')) return
       event.preventDefault()
+      setView(current => current === 'study' ? 'all' : current)
       if (window.matchMedia(narrowScreen).matches) {
         setMobileNote(false)
         setActiveBlock(null)
@@ -236,6 +241,7 @@ export function App() {
     const note: Note = { id: id(), subjectId, title: '', tags: [], pinned: view === 'pinned', updatedAt: Date.now(), blocks: [textBlock()] }
     commit(current => ({ ...current, notes: [note, ...current.notes] }))
     setQuery('')
+    if (view === 'study') setView('all')
     launchNote(note.id)
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.note-title')?.focus())
     return note
@@ -310,7 +316,29 @@ export function App() {
   function saveCard(card: Flashcard) {
     commit(current => ({ ...current, cards: [...(current.cards ?? []), card] }))
     setCardDraft(undefined)
-    setFeaturePanel('study')
+    const source = libraryRef.current?.notes.find(note => note.id === card.noteId)
+    openStudy(source)
+  }
+
+  function openStudy(note?: Note) {
+    setStudyFocus(note ? { note: note.id, subject: note.subjectId } : undefined)
+    browse('study')
+  }
+
+  function addGeneratedCards(note: Note, ideas: CardIdea[]) {
+    commit(current => {
+      const cards = current.cards ?? []
+      const seen = new Set(cards.filter(card => card.noteId === note.id).map(cardKey))
+      const added = ideas.flatMap(idea => {
+        const key = cardKey(idea)
+        if (seen.has(key)) return []
+        seen.add(key)
+        return [{ ...idea, id: id(), noteId: note.id, dueAt: Date.now(), reviewedAt: 0, streak: 0 }]
+      })
+      return { ...current, cards: [...cards, ...added] }
+    })
+    setGenerator(undefined)
+    openStudy(note)
   }
 
   async function importNotebook(file: File) {
@@ -505,6 +533,7 @@ export function App() {
     ? [...library.notes, ...(library.trash ?? []).map(entry => entry.note)].filter(note => note.subjectId === deleteSubject.subject.id).length
     : 0
   const activeSubject = subjects.find(subject => subject.id === view)
+  const inStudy = view === 'study'
   const section = activeSubject?.name ?? (view === 'pinned' ? 'Pinned notes' : 'All notes')
   const cleanQuery = query.toLowerCase().trim()
   const viewNotes = (library?.notes ?? []).filter(note => view === 'all' || (view === 'pinned' ? note.pinned : note.subjectId === view))
@@ -527,7 +556,7 @@ export function App() {
       <div className="sidebar-content">
         <nav className="main-nav" aria-label="Workspace">
           <button className={view === 'all' ? 'nav-active' : ''} aria-current={view === 'all' ? 'page' : undefined} onClick={() => browse('all')}><LibraryBig size={18} /> All notes</button>
-          <button disabled={!library} onClick={() => setFeaturePanel('study')}><BookOpenCheck size={18} /> Study</button>
+          <button className={inStudy ? 'nav-active' : ''} aria-current={inStudy ? 'page' : undefined} onClick={() => openStudy()}><BookOpenCheck size={18} /> Study</button>
           <button className={view === 'pinned' ? 'nav-active' : ''} aria-current={view === 'pinned' ? 'page' : undefined} onClick={() => browse('pinned')}><Pin size={18} /> Pinned</button>
         </nav>
         <div className="sidebar-heading subject-heading"><span>Subjects</span><button className="icon-button" title="Add subject" aria-label="Add subject" onClick={() => editSubject('new')}><Plus size={17} /></button></div>
@@ -557,7 +586,7 @@ export function App() {
           <button ref={navigationToggle} className="icon-button mobile-menu" aria-label="Open navigation" aria-expanded={drawer}
             aria-controls="notebook-navigation" onClick={() => setDrawer(true)}><MenuIcon size={22} /></button>
           <button className="icon-button mobile-back" aria-label="Back to notes" onClick={backToNotes}><ChevronLeft size={22} /></button>
-          <BookOpen size={17} className="breadcrumb-icon" /><span className="desktop-location">Notebook</span><span className="mobile-location">{mobileNote && note ? 'Notes' : 'Snapstack'}</span>
+          <BookOpen size={17} className="breadcrumb-icon" /><span className="desktop-location">{inStudy ? 'Study' : 'Notebook'}</span><span className="mobile-location">{inStudy ? 'Study' : mobileNote && note ? 'Notes' : 'Snapstack'}</span>
         </div>
         <div className="topbar-actions">
           <div className={'editor-status save-' + saveState} role="status" title={saveLabel}>
@@ -565,7 +594,7 @@ export function App() {
               : saveState === 'saving' ? <LoaderCircle size={15} className="save-spinner" />
               : <HardDrive size={14} />}<span>{saveLabel}</span>
           </div>
-          <button className="button secondary export-action" aria-label="Export PDF" onClick={() => setExportOpen(true)} disabled={!library?.notes.length}><Download size={16} /><span>Export PDF</span></button>
+          {!inStudy && <button className="button secondary export-action" aria-label="Export PDF" onClick={() => setExportOpen(true)} disabled={!library?.notes.length}><Download size={16} /><span>Export PDF</span></button>}
           <button className="button primary new-note-action" onClick={newNote} disabled={!library}><Plus size={18} /><span>New note</span></button>
         </div>
       </header>
@@ -574,7 +603,11 @@ export function App() {
         {needRefresh && saveState !== 'saving' && <button onClick={() => void updateServiceWorker(true)}>Update</button>}
         {actionProblem && <button className="icon-button" aria-label="Dismiss message" onClick={() => setActionProblem('')}><X size={16} /></button>}
       </div>}
-      <div className="notebook-layout">
+      {inStudy ? library && <Study key={studyFocus?.note ?? 'study'} initialNote={studyFocus?.note} initialSubject={studyFocus?.subject}
+        cards={library.cards ?? []} notes={library.notes} subjects={subjects}
+        onUpdate={card => commit(current => ({ ...current, cards: current.cards?.map(item => item.id === card.id ? card : item) }))}
+        onRemove={cardId => commit(current => ({ ...current, cards: current.cards?.filter(card => card.id !== cardId) }))}
+        onGenerate={(note, subject) => setGenerator({ note, subject })} /> : <div className="notebook-layout">
         <section className="notes-panel" aria-label="Notes list">
           <header className="notes-heading">
             <h1>{section}</h1>
@@ -618,12 +651,12 @@ export function App() {
               else addText(note.id, style)
             }} onMove={(blockId, delta) => moveBlock(note.id, blockId, delta)} onRemove={block => removeBlock(note.id, block)}
             onScan={() => startScan('text')} onPictures={() => startScan('picture')} onScanEdit={(scan, replace) => void editScan(note.id, scan, replace)} onOcr={scan => setOcr({ note: note.id, scan })}
-            onFlashcard={block => makeFlashcard(note, block)} onSummarize={() => openSummary(note)} onExport={() => setExportOpen(true)} onDelete={() => setDeleteNote(note)}
+            onGenerateCards={() => setGenerator({ note: note.id, subject: note.subjectId })} onFlashcard={block => makeFlashcard(note, block)} onSummarize={() => openSummary(note)} onExport={() => setExportOpen(true)} onDelete={() => setDeleteNote(note)}
             scanMessage={scanConfirmation?.note === note.id ? scanConfirmation.message : undefined} /> :
             <div className="editor-panel empty-editor"><FileText size={30} strokeWidth={1.5} /><h2>{cleanQuery ? 'No matching notes' : 'No note selected'}</h2>
               {!cleanQuery && <button className="button secondary" onClick={() => startScan('text')} disabled={!library}><ScanLine size={16} /> Scan to text</button>}</div>}
         </div>
-      </div>
+      </div>}
     </main>
     {subjectDialog && <Modal title={subjectDialog === 'new' ? 'New subject' : 'Edit subject'} onClose={() => setSubjectDialog(undefined)}>
       <form onSubmit={event => { event.preventDefault(); saveSubject() }}>
@@ -673,10 +706,8 @@ export function App() {
       if (blocks[0]) focusBlock(blocks[0].id)
     }} />}
     {cardDraft && <FlashcardEditor {...cardDraft} onSave={saveCard} onClose={() => setCardDraft(undefined)} />}
-    {featurePanel === 'study' && library && <Study cards={library.cards ?? []} notes={library.notes} subjects={subjects}
-      onUpdate={card => commit(current => ({ ...current, cards: current.cards?.map(item => item.id === card.id ? card : item) }))}
-      onRemove={cardId => commit(current => ({ ...current, cards: current.cards?.filter(card => card.id !== cardId) }))}
-      onClose={() => setFeaturePanel(undefined)} />}
+    {generator && library && <AutoCards notes={library.notes} subjects={subjects} cards={library.cards ?? []}
+      initialNote={generator.note} initialSubject={generator.subject} onAdd={addGeneratedCards} onClose={() => setGenerator(undefined)} />}
     {featurePanel === 'trash' && library && <Trash entries={library.trash ?? []} onRestore={restoreNote}
       onRemove={permanentlyDeleteNote} onClose={() => setFeaturePanel(undefined)} />}
     {featurePanel === 'backup' && library && <BackupDialog library={library} onImport={importNotebook} onClose={() => setFeaturePanel(undefined)} />}
@@ -690,6 +721,7 @@ export function App() {
     </Modal>}
   </div>
 }
+
 
 
 
