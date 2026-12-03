@@ -1,11 +1,11 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { ImagePlus, LoaderCircle } from 'lucide-react'
-import { recognizePhotos } from './recognize'
+import { recognizePhotos, type TextResult } from './recognize'
 import { Modal } from './ui'
 
 export function ScanToText({ files, onInsert, onPictures, onClose }: {
   files: File[]
-  onInsert: (texts: string[]) => void
+  onInsert: (pages: TextResult[]) => void
   onPictures: (files: File[]) => void
   onClose: () => void
 }) {
@@ -13,11 +13,11 @@ export function ScanToText({ files, onInsert, onPictures, onClose }: {
   const [progressValue, setProgressValue] = useState<number>()
   const [failed, setFailed] = useState<File[]>([])
   const [message, setMessage] = useState('')
-  const finish = useEffectEvent((texts: string[], unread: File[]) => {
-    if (texts.length) onInsert(texts)
+  const finish = useEffectEvent((pages: TextResult[], unread: File[]) => {
+    if (pages.length) onInsert(pages)
     if (!unread.length) { onClose(); return }
     setFailed(unread)
-    setMessage(texts.length
+    setMessage(pages.length
       ? 'The readable text was added. Snapstack couldn’t read these photos.'
       : 'Snapstack couldn’t find readable text. Try a closer, sharper photo of the slide.')
   })
@@ -31,7 +31,7 @@ export function ScanToText({ files, onInsert, onPictures, onClose }: {
       },
     }).then(results => {
       if (!controller.signal.aborted) finish(
-        results.filter(result => !result.unreadable).map(result => result.text),
+        results.filter(result => !result.unreadable),
         results.flatMap((result, index) => result.unreadable ? [files[index]] : []),
       )
     }).catch(() => {
@@ -62,4 +62,5 @@ export function ScanToText({ files, onInsert, onPictures, onClose }: {
     </footer>
   </Modal>
 }
+
 

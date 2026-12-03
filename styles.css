@@ -350,17 +350,17 @@ svg { flex-shrink: 0; }
     z-index: 6;
     visibility: hidden;
     transform: translateX(-100%);
-    transition: transform var(--motion-panel) var(--motion-ease), visibility var(--motion-panel);
+    transition: transform var(--motion-panel) var(--motion-ease), visibility 0s linear var(--motion-panel);
   }
-  .sidebar.drawer-open { visibility: visible; transform: translateX(0); }
+  .sidebar.drawer-open { visibility: visible; transform: translateX(0); transition-delay: 0s; }
   .sidebar .drawer-close { display: inline-grid; width: 44px; height: 44px; }
   .drawer-backdrop {
     visibility: hidden;
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--motion-panel) ease, visibility var(--motion-panel);
+    transition: opacity var(--motion-panel) ease, visibility 0s linear var(--motion-panel);
   }
-  .drawer-backdrop.backdrop-open { visibility: visible; opacity: 1; pointer-events: auto; }
+  .drawer-backdrop.backdrop-open { visibility: visible; opacity: 1; pointer-events: auto; transition-delay: 0s; }
   .mobile-menu, .showing-note .mobile-back { min-width: 44px; height: 44px; }
   .topbar .button { min-height: 42px; }
   .toolbar-scan { min-height: 40px; }
@@ -381,3 +381,4 @@ svg { flex-shrink: 0; }
 @media (prefers-reduced-motion: reduce) {
   :root { --motion-fast: 0ms; --motion-panel: 0ms; --motion-spin: 0ms; }
 }
+

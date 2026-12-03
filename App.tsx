@@ -6,9 +6,12 @@ import { Export } from './Export'
 import { Ocr } from './Ocr'
 import { Scanner, ScanPicker } from './Scanner'
 import { ScanToText } from './ScanToText'
+import { NoteSummary } from './NoteSummary'
 import { colors, excerpt, id, shortDate, textBlock, titleOf, type Block, type Library, type Note, type ScanBlock, type Subject, type TextBlock, type TextStyle } from './model'
 import { openLibrary, pruneScans, readScan, retireScan, saveLibrary, saveScan } from './storage'
 import { asset, Modal } from './ui'
+import { summarizeBlocks } from './summary'
+import type { TextResult } from './recognize'
 
 type View = 'all' | 'pinned' | string
 type ScanTarget = { note: string; after: string | null; mode: 'text' | 'picture'; replace?: ScanBlock }
@@ -49,6 +52,7 @@ export function App() {
   const [scanConfirmation, setScanConfirmation] = useState<{ note: string; block: string; message: string }>()
   const [ocr, setOcr] = useState<{ note: string; scan: ScanBlock }>()
   const [exportOpen, setExportOpen] = useState(false)
+  const [noteSummary, setNoteSummary] = useState<{ note: Note; points: string[] }>()
   const [installHelp, setInstallHelp] = useState(false)
   const [installEvent, setInstallEvent] = useState<InstallEvent>()
   const [installed, setInstalled] = useState(installIsStandalone)
@@ -259,6 +263,24 @@ export function App() {
     })
   }
 
+  function openSummary(note: Note) {
+    setNoteSummary({ note, points: summarizeBlocks(note.blocks) })
+  }
+
+  function addSummary() {
+    if (!noteSummary?.points.length) return
+    const heading: TextBlock = { ...textBlock('heading', 'Summary'), generated: 'summary' }
+    const points: TextBlock[] = noteSummary.points.map(point => ({ ...textBlock('bullet', point), generated: 'summary' }))
+    insertBlocks(noteSummary.note.id, null, [heading, ...points])
+    setNoteSummary(undefined)
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    requestAnimationFrame(() => {
+      document.querySelector('[data-block="' + heading.id + '"]')?.scrollIntoView({
+        block: 'start', behavior: reduceMotion ? 'auto' : 'smooth',
+      })
+    })
+  }
+
   function focusBlock(blockId: string, caret?: number) {
     setActiveBlock(blockId)
     requestAnimationFrame(() => {
@@ -333,8 +355,8 @@ export function App() {
     }
   }
 
-  function insertScannedText(target: ScanTarget, texts: string[]) {
-    const blocks = texts.map(text => textBlock('text', text))
+  function insertScannedText(target: ScanTarget, pages: TextResult[]) {
+    const blocks = pages.flatMap(page => page.parts.map(part => textBlock(part.style, part.text)))
     const last = blocks.at(-1)
     if (!last) return
     insertBlocks(target.note, target.after, blocks)
@@ -343,7 +365,7 @@ export function App() {
     setScanConfirmation({
       note: target.note,
       block: blocks[0].id,
-      message: texts.length === 1 ? 'Text added to note' : 'Text added from ' + texts.length + ' photos',
+      message: pages.length === 1 ? 'Text added to note' : 'Text added from ' + pages.length + ' photos',
     })
   }
 
@@ -493,7 +515,7 @@ export function App() {
               else addText(note.id, style)
             }} onMove={(blockId, delta) => moveBlock(note.id, blockId, delta)} onRemove={block => removeBlock(note.id, block)}
             onScan={() => startScan('text')} onPictures={() => startScan('picture')} onScanEdit={(scan, replace) => void editScan(note.id, scan, replace)} onOcr={scan => setOcr({ note: note.id, scan })}
-            onExport={() => setExportOpen(true)} onDelete={() => setDeleteNote(note)}
+            onSummarize={() => openSummary(note)} onExport={() => setExportOpen(true)} onDelete={() => setDeleteNote(note)}
             scanMessage={scanConfirmation?.note === note.id ? scanConfirmation.message : undefined} /> :
             <div className="editor-panel empty-editor"><FileText size={30} strokeWidth={1.5} /><h2>{cleanQuery ? 'No matching notes' : 'No note selected'}</h2>
               {!cleanQuery && <button className="button secondary" onClick={() => startScan('text')} disabled={!library}><ScanLine size={16} /> Scan to text</button>}</div>}
@@ -521,15 +543,16 @@ export function App() {
     </Modal>}
     {scanTarget && !scanFiles && <ScanPicker onClose={closeScan} onFiles={setScanFiles} single={Boolean(scanTarget.replace)} toText={scanTarget.mode === 'text'} />}
     {scanTarget && scanFiles && (scanTarget.mode === 'text'
-      ? <ScanToText files={scanFiles} onClose={closeScan} onInsert={texts => insertScannedText(scanTarget, texts)}
+      ? <ScanToText files={scanFiles} onClose={closeScan} onInsert={pages => insertScannedText(scanTarget, pages)}
           onPictures={files => { setScanTarget({ ...scanTarget, mode: 'picture' }); setScanFiles(files) }} />
       : <Scanner files={scanFiles} onPage={attachScan} onClose={closeScan} replacing={Boolean(scanTarget.replace)} />)}
-    {ocr && <Ocr scan={ocr.scan} onClose={() => setOcr(undefined)} onInsert={value => {
-      const block = textBlock('text', value)
-      insertBlocks(ocr.note, ocr.scan.id, [block])
+    {ocr && <Ocr scan={ocr.scan} onClose={() => setOcr(undefined)} onInsert={parts => {
+      const blocks = parts.map(part => textBlock(part.style, part.text))
+      insertBlocks(ocr.note, ocr.scan.id, blocks)
       setOcr(undefined)
-      focusBlock(block.id)
+      if (blocks[0]) focusBlock(blocks[0].id)
     }} />}
+    {noteSummary && <NoteSummary noteTitle={titleOf(noteSummary.note)} points={noteSummary.points} onAdd={addSummary} onClose={() => setNoteSummary(undefined)} />}
     {exportOpen && library && <Export notes={library.notes} subjects={subjects} current={note} onClose={() => setExportOpen(false)} />}
     {installHelp && <Modal title="Install Snapstack" onClose={() => setInstallHelp(false)}>
       <div className="modal-body install-help"><CircleHelp size={23} /><div><p>On iPhone or iPad, open Snapstack in Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</p>
@@ -539,6 +562,8 @@ export function App() {
     </Modal>}
   </div>
 }
+
+
 
 
 

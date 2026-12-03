@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react'
 import { Clipboard, FileText, ScanText } from 'lucide-react'
 import { readScan } from './storage'
 import { Modal } from './ui'
-import { recognizePhotos } from './recognize'
+import { recognizePhotos, type TextResult } from './recognize'
+import { plainTextParts, type ScanPart } from './scanLayout'
 import type { ScanBlock } from './model'
 
-export function Ocr({ scan, onClose, onInsert }: { scan: ScanBlock; onClose: () => void; onInsert: (text: string) => void }) {
+export function Ocr({ scan, onClose, onInsert }: { scan: ScanBlock; onClose: () => void; onInsert: (parts: ScanPart[]) => void }) {
   const [status, setStatus] = useState('Preparing text recognition…')
   const [result, setResult] = useState<string>()
+  const [original, setOriginal] = useState<TextResult>()
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
   const [clipboardError, setClipboardError] = useState(false)
@@ -20,7 +22,9 @@ export function Ocr({ scan, onClose, onInsert }: { scan: ScanBlock; onClose: () 
         if (percent !== null) setStatus('Reading scan… ' + percent + '%')
       },
     })).then(([photo]) => {
-      if (!signal.aborted) setResult(photo && !photo.unreadable ? photo.text : '')
+      if (signal.aborted) return
+      setOriginal(photo)
+      setResult(photo && !photo.unreadable ? photo.text : '')
     }).catch(() => {
       if (!signal.aborted) setError('The text could not be read. Try a clearer scan with printed English text.')
     })
@@ -41,11 +45,14 @@ export function Ocr({ scan, onClose, onInsert }: { scan: ScanBlock; onClose: () 
         try { await navigator.clipboard.writeText(result); setCopied(true) }
         catch { setClipboardError(true) }
       }}><Clipboard size={15} />{copied ? 'Copied' : 'Copy text'}</button>
-      <button className="button primary" disabled={!result?.trim()} onClick={() => { if (result) onInsert(result.trim()) }}>
+      <button className="button primary" disabled={!result?.trim()} onClick={() => {
+        if (result?.trim()) onInsert(result === original?.text ? original.parts : plainTextParts(result))
+      }}>
         <FileText size={15} /> Add to note
       </button>
     </footer>
   </Modal>
 }
+
 
 
