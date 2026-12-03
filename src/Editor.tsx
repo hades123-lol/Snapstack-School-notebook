@@ -138,32 +138,31 @@ export function Editor(props: EditorProps) {
   }
   useEffect(() => { if (tagOpen) tagInput.current?.focus() }, [tagOpen])
   return <article className="editor-panel" aria-label="Note editor">
-    <header className="editor-top">
-      <div className={'subject-select subject-' + (subject?.color ?? 'violet')}>
-        <span className="subject-dot" />
-        <select aria-label="Note subject" value={note.subjectId} onChange={event => props.onChange({ subjectId: event.target.value })}>
-          {subjects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-        <ChevronDown size={12} />
-      </div>
-      <div className="button-row editor-actions">
-        <button className="button summary-action" title="Summarize note" aria-label="Summarize note" onClick={props.onSummarize}>
-          <Sparkles size={16} aria-hidden="true" /><span>Summarize</span>
-        </button>
-        <button className={'icon-button ' + (note.pinned ? 'pinned' : '')} title={note.pinned ? 'Unpin note' : 'Pin note'}
-          aria-label={note.pinned ? 'Unpin note' : 'Pin note'} onClick={() => props.onChange({ pinned: !note.pinned })}><Pin size={18} /></button>
-        <Menu label="Note options">
-          <button onClick={() => props.onFlashcard(selected?.kind === 'text' ? selected : undefined)}><Layers size={15} /> Make flashcard</button>
-          <button onClick={props.onExport}><FileText size={15} /> Export this note</button>
-          <button className="danger-text" onClick={props.onDelete}><Trash2 size={15} /> Delete note</button>
-        </Menu>
-      </div>
-    </header>
-    <div className="editor-heading">
+    <header className="editor-heading">
       <textarea ref={titleInput} rows={1} className="note-title" aria-label="Note title" placeholder="Untitled note" value={note.title}
         onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault() }}
         onChange={event => props.onChange({ title: event.target.value.replace(/[\r\n]+/g, ' ') })} />
-      <div className="note-meta"><CalendarDays size={14} /> {longDate(note.updatedAt)}</div>
+      <div className="editor-meta-row">
+        <div className="editor-note-details">
+          <div className={'subject-select subject-' + (subject?.color ?? 'violet')}>
+            <span className="subject-dot" />
+            <select aria-label="Note subject" value={note.subjectId} onChange={event => props.onChange({ subjectId: event.target.value })}>
+              {subjects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+            <ChevronDown size={12} />
+          </div>
+          <div className="note-meta"><CalendarDays size={14} /> {longDate(note.updatedAt)}</div>
+        </div>
+        <div className="button-row editor-actions">
+          <button className={'icon-button ' + (note.pinned ? 'pinned' : '')} title={note.pinned ? 'Unpin note' : 'Pin note'}
+            aria-label={note.pinned ? 'Unpin note' : 'Pin note'} onClick={() => props.onChange({ pinned: !note.pinned })}><Pin size={18} /></button>
+          <Menu label="Note options">
+            <button onClick={() => props.onFlashcard(selected?.kind === 'text' ? selected : undefined)}><Layers size={15} /> Make flashcard</button>
+            <button onClick={props.onExport}><FileText size={15} /> Export this note</button>
+            <button className="danger-text" onClick={props.onDelete}><Trash2 size={15} /> Delete note</button>
+          </Menu>
+        </div>
+      </div>
       <div className="tag-row">
         {note.tags.map(value => <button key={value} className="tag" title={'Remove tag ' + value} aria-label={'Remove tag ' + value}
           onClick={() => props.onChange({ tags: note.tags.filter(item => item !== value) })}><Tag size={12} />{value}<span aria-hidden>×</span></button>)}
@@ -173,21 +172,23 @@ export function Editor(props: EditorProps) {
           <button type="submit">Add</button>
         </form> : <button className="tag tag-add" onClick={() => setTagOpen(true)}><Plus size={13} /> Add tag</button>}
       </div>
-    </div>
+    </header>
     <div className="editor-toolbar" aria-label="Note tools">
+      <div className="toolbar-media" role="group" aria-label="Scan and note actions">
+        <button className="toolbar-scan scan-text-action" aria-label="Scan to text" onClick={props.onScan}><ScanText size={17} /> <span>Scan text</span></button>
+        <button className="toolbar-scan" aria-label="Add picture" onClick={props.onPictures}><FileImage size={17} /> <span>Add photo</span></button>
+        <button className="toolbar-scan" aria-label="Summarize note" onClick={props.onSummarize}><Sparkles size={16} /> <span>Summarize</span></button>
+      </div>
       <div className="toolbar-format" role="group" aria-label="Text formatting">
+        <span className="format-label" aria-hidden="true">Format</span>
         {textStyles.map(({ id, label, icon: Icon }) => <button key={id} className="icon-button toolbar-button"
           title={label} aria-label={label} aria-pressed={selected?.kind === 'text' && selected.style === id}
           onClick={() => props.onStyle(id)}><Icon size={18} /></button>)}
       </div>
-      <div className="toolbar-media">
-        <button className="toolbar-scan scan-text-action" onClick={props.onScan}><ScanText size={17} /> Scan to text</button>
-        <button className="toolbar-scan" onClick={props.onPictures}><FileImage size={17} /> Add picture</button>
-      </div>
     </div>
     {props.scanMessage && <div className="scan-confirmation" role="status"><ScanText size={15} />{props.scanMessage}</div>}
     <div className="note-content" aria-label={'Contents of ' + titleOf(note)}>
-      {note.blocks.map((block, index) => <div key={block.id} className={'note-block ' + (active === block.id ? 'active-block' : '')}>
+      {note.blocks.map((block, index) => <div key={block.id} className={'note-block' + (block.kind === 'scan' ? ' scan-block' : '') + (active === block.id ? ' active-block' : '')}>
         {block.kind === 'text' ? <TextEntry block={block} onFocus={() => props.onFocus(block.id)}
           onText={text => props.onBlock(block.id, { text })} onCheck={() => props.onBlock(block.id, { checked: !block.checked })}
           onContinue={(start, end) => props.onContinue(block, start, end)} /> :
@@ -211,6 +212,9 @@ export function Editor(props: EditorProps) {
     </div>
   </article>
 }
+
+
+
 
 
 

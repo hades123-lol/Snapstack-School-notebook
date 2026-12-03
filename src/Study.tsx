@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BookOpenCheck, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { id, titleOf, type Flashcard, type Note } from './model'
+import { id, titleOf, type Flashcard, type Note, type Subject } from './model'
 import { Modal } from './ui'
 
 const intervals = [1, 3, 7, 14, 30]
@@ -36,43 +36,175 @@ export function FlashcardEditor({ note, source, selection, onSave, onClose }: {
   </Modal>
 }
 
-export function Study({ cards, notes, onGrade, onRemove, onClose }: {
-  cards: Flashcard[]; notes: Note[]; onGrade: (card: Flashcard) => void; onRemove: (id: string) => void; onClose: () => void
+type ReviewItem = { id: string; retry: boolean }
+type Session = {
+  queue: ReviewItem[]
+  index: number
+  initialCount: number
+  remembered: number
+  deferred: string[]
+}
+
+type CardDraft = { id: string; prompt: string; answer: string }
+
+export function Study({ cards, notes, subjects, onUpdate, onRemove, onClose }: {
+  cards: Flashcard[]; notes: Note[]; subjects: Subject[]
+  onUpdate: (card: Flashcard) => void; onRemove: (id: string) => void; onClose: () => void
 }) {
-  const names = new Map(notes.map(note => [note.id, titleOf(note)]))
-  const available = cards.filter(card => names.has(card.noteId))
-  const due = available.filter(card => card.dueAt <= Date.now())
-    .sort((a, b) => a.reviewedAt - b.reviewedAt || a.dueAt - b.dueAt)
-  const [all, setAll] = useState(false)
-  const [revealed, setRevealed] = useState<string>()
+  const notesById = new Map(notes.map(note => [note.id, note]))
+  const available = cards.filter(card => notesById.has(card.noteId))
+  const noteIds = new Set(available.map(card => card.noteId))
+  const subjectIds = new Set(notes.filter(note => noteIds.has(note.id)).map(note => note.subjectId))
+  const studySubjects = subjects.filter(subject => subjectIds.has(subject.id))
+  const [subject, setSubject] = useState(studySubjects[0]?.id ?? '')
+  const [note, setNote] = useState('')
+  const [tab, setTab] = useState<'review' | 'cards'>('review')
+  const [session, setSession] = useState<Session>()
+  const [revealed, setRevealed] = useState(false)
   const [removing, setRemoving] = useState<string>()
-  const active = due[0]
-  return <Modal title="Study" onClose={onClose}>
-    <div className="modal-body feature-fields">
-      <div className="study-tabs" aria-label="Study view">
-        <button className="button secondary" aria-pressed={!all} onClick={() => setAll(false)}>Review queue <span>{due.length}</span></button>
-        <button className="button secondary" aria-pressed={all} onClick={() => setAll(true)}>Flashcards <span>{available.length}</span></button>
+  const [draft, setDraft] = useState<CardDraft>()
+  const prompt = useRef<HTMLParagraphElement>(null)
+  const selectedSubject = studySubjects.some(item => item.id === subject) ? subject : ''
+  const subjectNames = new Map(subjects.map(item => [item.id, item.name]))
+  const scopedNotes = notes.filter(item => noteIds.has(item.id) && (!selectedSubject || item.subjectId === selectedSubject))
+    .sort((a, b) => (subjectNames.get(a.subjectId) ?? '').localeCompare(subjectNames.get(b.subjectId) ?? '')
+      || titleOf(a).localeCompare(titleOf(b)))
+  const selectedNote = scopedNotes.some(item => item.id === note) ? note : ''
+  const scopedIds = new Set(scopedNotes.map(item => item.id))
+  const scoped = available.filter(card => scopedIds.has(card.noteId) && (!selectedNote || card.noteId === selectedNote))
+  const due = scoped.filter(card => card.dueAt <= Date.now())
+    .sort((a, b) => a.dueAt - b.dueAt || a.reviewedAt - b.reviewedAt)
+  const item = session?.queue[session.index]
+  const active = item && available.find(card => card.id === item.id)
+
+  useEffect(() => {
+    prompt.current?.focus({ preventScroll: true })
+  }, [session?.index])
+
+  function start(ids: string[]) {
+    setRevealed(false)
+    setSession({ queue: ids.map(id => ({ id, retry: false })), index: 0, initialCount: ids.length, remembered: 0, deferred: [] })
+  }
+
+  function grade(remembered: boolean) {
+    if (!session || !item || !active || !revealed) return
+    onUpdate(gradeCard(active, remembered))
+    setRevealed(false)
+    setSession({
+      ...session,
+      index: session.index + 1,
+      remembered: session.remembered + Number(remembered),
+      queue: !remembered && !item.retry ? [...session.queue, { id: item.id, retry: true }] : session.queue,
+      deferred: !remembered && item.retry ? [...session.deferred, item.id] : session.deferred,
+    })
+  }
+
+  function edit(card: Flashcard) {
+    setRemoving(undefined)
+    setDraft({ id: card.id, prompt: card.prompt, answer: card.answer })
+  }
+
+  if (session) {
+    const finished = !item || !active
+    const currentNote = active && notesById.get(active.noteId)
+    const progress = item?.retry
+      ? 'Retry ' + (session.index - session.initialCount + 1) + ' of ' + (session.queue.length - session.initialCount)
+      : 'Card ' + (session.index + 1) + ' of ' + session.initialCount
+
+    return <Modal title={finished ? 'Review results' : 'Review session'} onClose={onClose} wide>
+      <div className="modal-body study-shell">
+        {finished ? <section className="study-results">
+          <h3>Session complete</h3>
+          <dl><div><dt>Remembered</dt><dd>{session.remembered}</dd></div><div><dt>Still to review</dt><dd>{session.deferred.length}</dd></div></dl>
+        </section> : <section className="study-session">
+          <div className="study-session-meta"><span>{currentNote && titleOf(currentNote)}</span><strong aria-live="polite">{progress}</strong></div>
+          <progress className="scan-progress" aria-label={progress} max={session.queue.length} value={session.index + 1} />
+          <div className="study-card study-review-card" key={session.index}>
+            <p className="study-prompt" ref={prompt} tabIndex={-1}>{active.prompt}</p>
+            {revealed && <div className="study-answer" role="status"><span>Answer</span>{active.answer}</div>}
+          </div>
+        </section>}
       </div>
-      {all ? available.length ? <ul className="feature-list">
-        {available.map(card => <li key={card.id}><div><strong>{card.prompt}</strong><small>{names.get(card.noteId)}</small></div>
-          {removing === card.id ? <div className="button-row">
-            <button className="button secondary" onClick={() => setRemoving(undefined)}>Cancel</button>
-            <button className="button danger" onClick={() => { onRemove(card.id); setRemoving(undefined) }}>Remove</button>
-          </div> : <button className="icon-button" aria-label={'Remove flashcard: ' + card.prompt} onClick={() => setRemoving(card.id)}><Trash2 size={16} /></button>}
-        </li>)}
-      </ul> : <p className="help">Open a note and choose Make flashcard from a text block.</p>
-      : active ? <div className="study-card">
-        <p className="help">{names.get(active.noteId)}</p>
-        <strong>{active.prompt}</strong>
-        {revealed === active.id ? <p className="study-answer" role="status">{active.answer}</p> :
-          <button className="button secondary" onClick={() => setRevealed(active.id)}>Reveal answer</button>}
-      </div> : <div className="study-card"><BookOpenCheck size={24} /><strong>{available.length ? 'Review complete' : 'No flashcards yet'}</strong>
-        <p className="help">{available.length ? 'Come back when your next cards are due.' : 'Open a note and choose Make flashcard from a text block.'}</p>
-      </div>}
+      <footer className="modal-footer">
+        {finished ? <>
+          <button className="button secondary" onClick={() => setSession(undefined)}>Back to Study</button>
+          {!!session.deferred.length && <button className="button primary" onClick={() => start(session.deferred)}>Retry missed cards</button>}
+        </> : revealed ? <>
+          <button className="button secondary" onClick={() => grade(false)}><RotateCcw size={16} /> Review again</button>
+          <button className="button primary" onClick={() => grade(true)}>Got it</button>
+        </> : <button className="button primary" onClick={() => setRevealed(true)}>Reveal answer</button>}
+      </footer>
+    </Modal>
+  }
+
+  return <Modal title="Study" onClose={onClose} wide>
+    <div className="modal-body study-shell">
+      <div className="study-tabs" aria-label="Study view">
+        <button className="button secondary" aria-pressed={tab === 'review'} onClick={() => setTab('review')}>Review</button>
+        <button className="button secondary" aria-pressed={tab === 'cards'} onClick={() => setTab('cards')}>My Cards</button>
+      </div>
+      {available.length ? <>
+        <div className="study-filters">
+          <label className="field">Subject<select value={selectedSubject} onChange={event => { setSubject(event.target.value); setNote(''); setDraft(undefined); setRemoving(undefined) }}>
+            <option value="">All subjects</option>
+            {studySubjects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select></label>
+          <label className="field">Note<select value={selectedNote} onChange={event => { setNote(event.target.value); setDraft(undefined); setRemoving(undefined) }}>
+            <option value="">All notes</option>
+            {scopedNotes.map(item => <option key={item.id} value={item.id}>{titleOf(item)}</option>)}
+          </select></label>
+        </div>
+        {tab === 'review' ? <section className="study-card study-setup">
+          <BookOpenCheck size={23} aria-hidden="true" />
+          <h3>{due.length} {due.length === 1 ? 'card' : 'cards'} due</h3>
+          {!due.length && <p className="help">You’re caught up for this selection.</p>}
+        </section> : <div className="study-groups">
+          {scopedNotes.filter(item => !selectedNote || item.id === selectedNote).map(entry => {
+            const selectedCards = scoped.filter(card => card.noteId === entry.id)
+            if (!selectedCards.length) return null
+            return <section key={entry.id} className="study-group">
+              <p className="study-subject">{subjectNames.get(entry.subjectId)}</p>
+              <h3>{titleOf(entry)}</h3>
+              <ul className="feature-list">{selectedCards.map(card => <li key={card.id}>
+                {draft?.id === card.id ? <form className="feature-fields study-card-form" onSubmit={event => {
+                  event.preventDefault()
+                  if (!draft.prompt.trim() || !draft.answer.trim()) return
+                  onUpdate({ ...card, prompt: draft.prompt.trim(), answer: draft.answer.trim() })
+                  setDraft(undefined)
+                }}>
+                  <label className="field">Prompt<textarea required autoFocus maxLength={3000} value={draft.prompt}
+                    onChange={event => setDraft({ ...draft, prompt: event.target.value })} /></label>
+                  <label className="field">Answer<textarea required maxLength={2500} value={draft.answer}
+                    onChange={event => setDraft({ ...draft, answer: event.target.value })} /></label>
+                  <div className="button-row">
+                    <button className="button secondary" type="button" onClick={() => setDraft(undefined)}>Cancel</button>
+                    <button className="button primary" type="submit" disabled={!draft.prompt.trim() || !draft.answer.trim()}>Save changes</button>
+                  </div>
+                </form> : <>
+                  <div><strong>{card.prompt}</strong><small>{card.answer}</small></div>
+                  {removing === card.id ? <div className="button-row">
+                    <button className="button secondary" onClick={() => setRemoving(undefined)}>Cancel</button>
+                    <button className="button danger" onClick={() => { onRemove(card.id); setRemoving(undefined) }}>Remove</button>
+                  </div> : <div className="button-row">
+                    <button className="button secondary study-edit" aria-label={'Edit flashcard: ' + card.prompt} onClick={() => edit(card)}>Edit</button>
+                    <button className="icon-button" aria-label={'Remove flashcard: ' + card.prompt} onClick={() => { setDraft(undefined); setRemoving(card.id) }}><Trash2 size={16} /></button>
+                  </div>}
+                </>}
+              </li>)}</ul>
+            </section>
+          })}
+          {!scoped.length && <p className="help">No flashcards for this selection.</p>}
+        </div>}
+      </> : <section className="study-card study-setup">
+        <BookOpenCheck size={24} aria-hidden="true" />
+        <h3>No flashcards yet</h3>
+        <p className="help">Open a note and choose <strong>Make flashcard</strong> from a text block.</p>
+      </section>}
     </div>
-    {!all && active && revealed === active.id && <footer className="modal-footer">
-      <button className="button secondary" onClick={() => { setRevealed(undefined); onGrade(gradeCard(active, false)) }}><RotateCcw size={16} /> Review again</button>
-      <button className="button primary" onClick={() => { setRevealed(undefined); onGrade(gradeCard(active, true)) }}>Got it</button>
+    {tab === 'review' && !!due.length && <footer className="modal-footer">
+      <button className="button primary" onClick={() => start(due.map(card => card.id))}>Start review</button>
     </footer>}
   </Modal>
 }
+
+

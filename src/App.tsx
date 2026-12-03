@@ -673,8 +673,8 @@ export function App() {
       if (blocks[0]) focusBlock(blocks[0].id)
     }} />}
     {cardDraft && <FlashcardEditor {...cardDraft} onSave={saveCard} onClose={() => setCardDraft(undefined)} />}
-    {featurePanel === 'study' && library && <Study cards={library.cards ?? []} notes={library.notes}
-      onGrade={card => commit(current => ({ ...current, cards: current.cards?.map(item => item.id === card.id ? card : item) }))}
+    {featurePanel === 'study' && library && <Study cards={library.cards ?? []} notes={library.notes} subjects={subjects}
+      onUpdate={card => commit(current => ({ ...current, cards: current.cards?.map(item => item.id === card.id ? card : item) }))}
       onRemove={cardId => commit(current => ({ ...current, cards: current.cards?.filter(card => card.id !== cardId) }))}
       onClose={() => setFeaturePanel(undefined)} />}
     {featurePanel === 'trash' && library && <Trash entries={library.trash ?? []} onRestore={restoreNote}
@@ -690,6 +690,7 @@ export function App() {
     </Modal>}
   </div>
 }
+
 
 
 
