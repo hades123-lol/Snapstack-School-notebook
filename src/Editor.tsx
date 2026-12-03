@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, CalendarDays, ChevronDown, FileImage, FileText, Heading, Highlighter, List, ListChecks, Layers, MoreHorizontal, Pin, Plus, RotateCw, ScanLine, ScanText, Sparkles, Tag, Trash2, Type } from 'lucide-react'
+import { ArrowDown, ArrowUp, CalendarDays, ChevronDown, FileImage, FileText, Heading, Highlighter, List, ListChecks, Layers, MoreHorizontal, Pin, Plus, RotateCw, ScanLine, ScanText, Search, Sparkles, Tag, Trash2, Type } from 'lucide-react'
 import { longDate, titleOf, type Block, type Note, type ScanBlock, type Subject, type TextBlock, type TextStyle } from './model'
 import { readScan } from './storage'
+import { textMatches } from './noteSearch'
 
 const textStyles = [
   { id: 'text', label: 'Text', icon: Type },
@@ -121,6 +122,10 @@ type EditorProps = {
   onSummarize: () => void
   onExport: () => void
   onDelete: () => void
+  onFind: (block: string, start: number, end: number) => void
+  onUndo: () => void
+  undoLabel?: string
+  undoMessage: string
   scanMessage?: string
 }
 export function Editor(props: EditorProps) {
@@ -128,6 +133,27 @@ export function Editor(props: EditorProps) {
   const [tag, setTag] = useState('')
   const [tagOpen, setTagOpen] = useState(false)
   const tagInput = useRef<HTMLInputElement>(null)
+  const [finding, setFinding] = useState(false)
+  const [search, setSearch] = useState('')
+  const [matchIndex, setMatchIndex] = useState(-1)
+  const findInput = useRef<HTMLInputElement>(null)
+  const findButton = useRef<HTMLButtonElement>(null)
+  const matches = finding ? textMatches(note.blocks.filter(block => block.kind === 'text'), search.trim()) : []
+
+  function jumpToMatch(direction: 1 | -1) {
+    if (!matches.length) return
+    const next = matchIndex < 0 && direction === -1 ? matches.length - 1 : (matchIndex + direction + matches.length) % matches.length
+    const match = matches[next]
+    setMatchIndex(next)
+    props.onFind(match.block, match.start, match.end)
+  }
+
+  function closeFind() {
+    setFinding(false)
+    findButton.current?.focus()
+  }
+
+  useEffect(() => { if (finding) findInput.current?.focus() }, [finding])
   const titleInput = useFittedTextarea(note.title)
   const subject = subjects.find(item => item.id === note.subjectId)
   const selected = note.blocks.find(block => block.id === active)
@@ -186,7 +212,26 @@ export function Editor(props: EditorProps) {
           aria-pressed={selected?.kind === 'text' && selected.style === id}
           onClick={() => props.onStyle(id)}><Icon size={17} /> {label}</button>)}
       </Menu>
+      <button type="button" className="toolbar-scan" ref={findButton} aria-expanded={finding} onClick={() => finding ? closeFind() : setFinding(true)}>
+        <Search size={17} /> Find in note
+      </button>
     </div>
+    {finding && <form className="note-find" onSubmit={event => { event.preventDefault(); jumpToMatch(1) }}
+      onKeyDown={event => { if (event.key === 'Escape') closeFind() }}>
+      <label className="field"><span className="find-label">Find text in note</span>
+        <input ref={findInput} type="search" value={search} placeholder="Find text in note"
+          onChange={event => { setSearch(event.target.value); setMatchIndex(-1) }} />
+      </label>
+      <span className="find-count" role="status">{search.trim() && (matches.length
+        ? (matchIndex >= 0 && matchIndex < matches.length ? (matchIndex + 1) + ' of ' : '') + matches.length + ' matches'
+        : 'No matches')}</span>
+      <div className="find-controls">
+        <button type="button" className="button secondary" disabled={!matches.length} onClick={() => jumpToMatch(-1)}>Previous</button>
+        <button type="submit" className="button secondary" disabled={!matches.length}>Next</button>
+      </div>
+    </form>}
+    <div role="status" className="note-edit-status">{props.undoLabel ?? props.undoMessage}</div>
+    {props.undoLabel && <button type="button" className="button secondary undo-note-action" onClick={props.onUndo}>Undo</button>}
     {props.scanMessage && <div className="scan-confirmation" role="status"><ScanText size={15} />{props.scanMessage}</div>}
     <div className="note-content" aria-label={'Contents of ' + titleOf(note)}>
       {note.blocks.map((block, index) => <div key={block.id} className={'note-block' + (block.kind === 'scan' ? ' scan-block' : '') + (active === block.id ? ' active-block' : '')}>

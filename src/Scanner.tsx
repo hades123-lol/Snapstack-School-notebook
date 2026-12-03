@@ -30,8 +30,8 @@ export function ScanPicker({ onClose, onFiles, single, toText, newNote = false, 
   </Modal>
 }
 
-export function Scanner({ files, onPage, onClose, replacing }: {
-  files: File[]; onPage: (blob: Blob, name: string) => Promise<void>; onClose: () => void; replacing: boolean
+export function Scanner({ files, onPage, onClose, replacing, correcting = false }: {
+  files: File[]; onPage: (blob: Blob, name: string) => Promise<void>; onClose: () => void; replacing: boolean; correcting?: boolean
 }) {
   const [index, setIndex] = useState(0)
   const [image, setImage] = useState<HTMLImageElement>()
@@ -90,7 +90,7 @@ export function Scanner({ files, onPage, onClose, replacing }: {
       setBusy(false)
     }
   }
-  return <Modal title={replacing ? 'Edit scanned page' : 'Adjust scan'} onClose={() => { if (!busy) onClose() }} wide>
+  return <Modal title={correcting ? 'Crop or rotate photo' : replacing ? 'Edit scanned page' : 'Adjust scan'} onClose={() => { if (!busy) onClose() }} wide>
     <div className="modal-body scanner-body">
       <div className="scan-meta"><ScanLine size={15} /> Page {index + 1} of {files.length}<span>{file.name}</span></div>
       <div className="crop-stage">
@@ -129,7 +129,7 @@ export function Scanner({ files, onPage, onClose, replacing }: {
     </div>
     <footer className="modal-footer">
       <button className="button secondary" disabled={busy} onClick={next}>{files.length > 1 ? 'Skip page' : 'Cancel'}</button>
-      <button className="button primary" disabled={!image || busy} onClick={save}><Check size={16} />{busy ? 'Saving…' : replacing ? 'Save scan' : 'Add to note'}</button>
+      <button className="button primary" disabled={!image || busy} onClick={save}><Check size={16} />{busy ? (correcting ? 'Reading photo…' : 'Saving…') : correcting ? 'Read this photo' : replacing ? 'Save scan' : 'Add to note'}</button>
     </footer>
   </Modal>
 }

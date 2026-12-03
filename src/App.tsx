@@ -19,10 +19,16 @@ import { openLibrary, pruneScans, readScan, retireScan, saveLibrary, saveScan } 
 import { asset, Modal, StartupIntro } from './ui'
 import { InfoDialog, InfoLinks, Welcome, type InfoPage } from './Onboarding'
 import { summarizeBlocks } from './summary'
+import { findText, matchSnippet } from './noteSearch'
 import type { TextResult } from './recognize'
 
+type NoteUndo = { note: string } & (
+  { kind: 'remove'; block: TextBlock; index: number; next?: string } |
+  { kind: 'scan'; blocks: string[] }
+)
+
 type View = 'all' | 'pinned' | string
-type ScanTarget = { note?: string; after: string | null; mode: 'text' | 'picture'; lecture?: boolean; replace?: ScanBlock }
+type ScanTarget = { note?: string; after: string | null; mode: 'text' | 'picture'; lecture?: boolean; inserted?: string[]; replace?: ScanBlock }
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
 type SaveState = 'loading' | 'saved' | 'saving' | 'temporary' | 'error'
 
@@ -72,6 +78,8 @@ export function App() {
   const [view, setView] = useState<View>('all')
   const [selected, setSelected] = useState<string>()
   const [activeBlock, setActiveBlock] = useState<string | null>(null)
+  const [undo, setUndo] = useState<NoteUndo>()
+  const [undoMessage, setUndoMessage] = useState<{ note: string; text: string }>()
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState('recent')
   const [mobileNote, setMobileNote] = useState(false)
@@ -404,12 +412,12 @@ export function App() {
     })
   }
 
-  function focusBlock(blockId: string, caret?: number) {
+  function focusBlock(blockId: string, caret?: number, selectionEnd = caret) {
     setActiveBlock(blockId)
     requestAnimationFrame(() => {
-      const field = document.querySelector<HTMLTextAreaElement>('[data-block="' + blockId + '"]')
+      const field = document.querySelector<HTMLTextAreaElement>('[data-block="' + CSS.escape(blockId) + '"]')
       field?.focus()
-      if (caret !== undefined) field?.setSelectionRange(caret, caret)
+      if (caret !== undefined) field?.setSelectionRange(caret, selectionEnd ?? caret)
     })
   }
 
@@ -450,9 +458,36 @@ export function App() {
   }
 
   function removeBlock(noteId: string, block: Block) {
+    const source = libraryRef.current?.notes.find(note => note.id === noteId)
+    const index = source?.blocks.findIndex(item => item.id === block.id) ?? -1
+    if (index < 0) return
     if (block.kind === 'scan') retireScan(block.file)
+    else setUndo({ kind: 'remove', note: noteId, block, index, next: source?.blocks[index + 1]?.id })
+    setUndoMessage(undefined)
     updateNote(noteId, note => ({ blocks: note.blocks.filter(item => item.id !== block.id) }))
     if (activeBlock === block.id) setActiveBlock(null)
+  }
+
+  function undoNoteEdit() {
+    if (!undo) return
+    updateNote(undo.note, note => {
+      if (undo.kind === 'remove') {
+        if (note.blocks.some(block => block.id === undo.block.id)) return {}
+        const next = note.blocks.findIndex(block => block.id === undo.next)
+        const index = next >= 0 ? next : Math.min(undo.index, note.blocks.length)
+        return { blocks: [...note.blocks.slice(0, index), undo.block, ...note.blocks.slice(index)] }
+      }
+      const inserted = new Set(undo.blocks)
+      note.blocks.forEach(block => {
+        if (inserted.has(block.id) && block.kind === 'scan') retireScan(block.file)
+      })
+      return { blocks: note.blocks.filter(block => !inserted.has(block.id)) }
+    })
+    setScanConfirmation(undefined)
+    setUndoMessage({ note: undo.note, text: undo.kind === 'remove' ? 'Text block restored' : 'Scan removed' })
+    setUndo(undefined)
+    if (undo.kind === 'remove') focusBlock(undo.block.id)
+    else if (activeBlock && undo.blocks.includes(activeBlock)) setActiveBlock(null)
   }
 
   function removeNote(note: Note) {
@@ -507,8 +542,11 @@ export function App() {
     const noteId = target.note ?? createNote(blocks)?.id
     if (!noteId) return
     if (target.note) insertBlocks(noteId, target.after, blocks)
-    setScanTarget(current => current ? { ...current, note: noteId, after: last.id } : current)
+    const inserted = blocks.map(block => block.id)
+    setScanTarget(current => current ? { ...current, note: noteId, after: last.id, inserted } : current)
     setActiveBlock(last.id)
+    setUndo({ kind: 'scan', note: noteId, blocks: inserted })
+    setUndoMessage(undefined)
     setScanConfirmation({
       note: noteId,
       block: blocks[0].id,
@@ -540,7 +578,10 @@ export function App() {
       const noteId = scanTarget.note ?? createNote([block])?.id
       if (!noteId) { retireScan(file); return }
       if (scanTarget.note) insertBlocks(noteId, scanTarget.after, [block])
-      setScanTarget({ ...scanTarget, note: noteId, after: block.id })
+      const inserted = [...(scanTarget.inserted ?? []), block.id]
+      setScanTarget({ ...scanTarget, note: noteId, after: block.id, inserted })
+      setUndo({ kind: 'scan', note: noteId, blocks: inserted })
+      setUndoMessage(undefined)
     }
     setActiveBlock(block.id)
   }
@@ -566,11 +607,11 @@ export function App() {
   const activeSubject = subjects.find(subject => subject.id === view)
   const inStudy = view === 'study'
   const section = activeSubject?.name ?? (view === 'pinned' ? 'Pinned notes' : 'All notes')
-  const cleanQuery = query.toLowerCase().trim()
+  const cleanQuery = query.trim()
   const viewNotes = (library?.notes ?? []).filter(note => view === 'all' || (view === 'pinned' ? note.pinned : note.subjectId === view))
   const notes = viewNotes.filter(note => !cleanQuery
     || [titleOf(note), ...note.tags, ...note.blocks.flatMap(block => block.kind === 'text' ? [block.text] : [])]
-      .some(text => text.toLowerCase().includes(cleanQuery)))
+      .some(text => findText(text, cleanQuery)))
     .sort((a, b) => sort === 'title' ? titleOf(a).localeCompare(titleOf(b)) : b.updatedAt - a.updatedAt)
   const note = viewNotes.find(item => item.id === selected) ?? (!mobileNote ? notes[0] : undefined)
   const saveLabel = { loading: 'Opening notebook…', saving: 'Saving…', saved: 'Saved on this device', temporary: 'Temporary session', error: 'Changes not saved' }[saveState]
@@ -667,10 +708,18 @@ export function App() {
           <div className="note-cards">
             {notes.map(item => {
               const subject = subjects.find(entry => entry.id === item.subjectId)
-              return <button key={item.id} onClick={() => launchNote(item.id)} aria-current={note?.id === item.id ? 'true' : undefined}
+              const match = item.blocks.flatMap(block => {
+                if (block.kind !== 'text') return []
+                const position = findText(block.text, cleanQuery)
+                return position ? [{ block: block.id, ...position, snippet: matchSnippet(block.text, position) }] : []
+              })[0]
+              return <button key={item.id} onClick={() => {
+                launchNote(item.id)
+                if (match) focusBlock(match.block, match.start, match.end)
+              }} aria-current={note?.id === item.id ? 'true' : undefined}
                 className={'note-card' + (note?.id === item.id ? ' note-selected' : '')}>
                 <span className="card-top"><strong>{titleOf(item)}</strong>{item.pinned && <Pin size={13} className="card-pin" />}</span>
-                <span className="card-excerpt">{excerpt(item)}</span>
+                <span className="card-excerpt">{match ? <>{match.snippet.before}<mark>{match.snippet.match}</mark>{match.snippet.after}</> : excerpt(item)}</span>
                 <span className="card-bottom"><span className={'card-subject subject-' + (subject?.color ?? 'violet')}><span className="subject-dot" />{subject?.name ?? 'General'}</span>
                   <time className="card-date" dateTime={new Date(item.updatedAt).toISOString()}>{shortDate(item.updatedAt)}</time></span>
               </button>
@@ -691,6 +740,9 @@ export function App() {
             }} onMove={(blockId, delta) => moveBlock(note.id, blockId, delta)} onRemove={block => removeBlock(note.id, block)}
             onScan={() => startScan('text', note)} onPictures={() => startScan('picture', note)} onScanEdit={(scan, replace) => void editScan(note.id, scan, replace)} onOcr={scan => setOcr({ note: note.id, scan })}
             onGenerateCards={() => setGenerator({ note: note.id, subject: note.subjectId })} onFlashcard={block => makeFlashcard(note, block)} onSummarize={() => openSummary(note)} onExport={() => setExportOpen(true)} onDelete={() => setDeleteNote(note)}
+            onFind={(block, start, end) => focusBlock(block, start, end)}
+            undoLabel={undo?.note === note.id ? (undo.kind === 'remove' ? 'Text block removed' : 'Scan added') : undefined}
+            undoMessage={undoMessage?.note === note.id ? undoMessage.text : ''} onUndo={undoNoteEdit}
             scanMessage={scanConfirmation?.note === note.id ? scanConfirmation.message : undefined} /> :
             <div className="editor-panel empty-editor"><FileText size={30} strokeWidth={1.5} /><h2>{cleanQuery ? 'No matching notes' : 'No note selected'}</h2>
               {!cleanQuery && <p className="help">Choose a note, write a new one, or scan a page.</p>}</div>}

@@ -77,6 +77,7 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
   const scoped = available.filter(card => scopedIds.has(card.noteId) && (!selectedNote || card.noteId === selectedNote))
   const due = scoped.filter(card => card.dueAt <= Date.now())
     .sort((a, b) => a.dueAt - b.dueAt || a.reviewedAt - b.reviewedAt)
+  const missed = due.filter(card => card.reviewedAt > 0 && card.streak === 0)
   const item = session?.queue[session.index]
   const active = item && available.find(card => card.id === item.id)
 
@@ -197,7 +198,12 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
             <p className="help">{due.length ? 'Type your answer, then check it against the card.' :
               scoped.length ? 'You’re caught up for this selection.' : 'Generate flashcards from a note to start reviewing.'}</p>
           </div>
-          {due.length > 0 && <button className="button primary" onClick={() => start(due.map(card => card.id))}>Start review</button>}
+          {due.length > 0 && <div className="study-start-actions">
+            <button className="button primary" onClick={() => start(due.map(card => card.id))}>Start review</button>
+            {missed.length > 0 && <button className="button secondary" onClick={() => start(missed.map(card => card.id))}>
+              Practice missed cards ({missed.length})
+            </button>}
+          </div>}
         </section> : <div className="study-groups">
           {scopedNotes.filter(item => !selectedNote || item.id === selectedNote).map(entry => {
             const selectedCards = scoped.filter(card => card.noteId === entry.id)

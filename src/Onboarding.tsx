@@ -29,15 +29,15 @@ export function InfoDialog({ page, onClose }: { page: InfoPage; onClose: () => v
       {page === 'guide' ? <>
         <section>
           <h3>Organize your notes</h3>
-          <p>Use <strong>+</strong> next to <strong>Subjects</strong> to add a class. Choose <strong>New note</strong> to start writing. Edits save automatically when browser storage is available.</p>
+          <p>Use <strong>+</strong> next to <strong>Subjects</strong> to add a class. Choose <strong>New note</strong> to start writing. Edits save automatically when browser storage is available. Use <strong>Find in note</strong> to jump to a word and <strong>Undo</strong> after removing a text block or adding a scan.</p>
         </section>
         <section>
           <h3>Turn a photo into text</h3>
-          <p>Choose <strong>Scan to text</strong> and take a photo or pick an image. Turn on <strong>Review before adding text</strong> to correct what the scanner reads before adding it to your note. For a batch, choose <strong>Scan an entire lecture</strong> in the scan menu. Use <strong>Add photo</strong> to keep the original image in the note.</p>
+          <p>Choose <strong>Scan to text</strong> and take a photo or pick an image. Turn on <strong>Review before adding text</strong> to correct what the scanner reads before adding it to your note. Use <strong>Crop or rotate</strong>, <strong>Retake photo</strong>, or <strong>Read again</strong> to fix a slide. For a batch, choose <strong>Scan an entire lecture</strong> in the scan menu. Use <strong>Add photo</strong> to keep the original image in the note.</p>
         </section>
         <section>
           <h3>Review for class</h3>
-          <p>Open a note and choose <strong>Summarize</strong> for key points. In <strong>Study</strong>, choose <strong>Generate flashcards</strong> and pick the notes you want to review. Check the suggested cards before adding them. In a review session, type your answer and choose <strong>Check answer</strong> to compare it with the saved answer.</p>
+          <p>Open a note and choose <strong>Summarize</strong> for key points. In <strong>Study</strong>, choose <strong>Generate flashcards</strong> and pick the notes you want to review. Check the suggested cards before adding them. In a review session, type your answer and choose <strong>Check answer</strong> to compare it with the saved answer. Choose <strong>Practice missed cards</strong> to revisit cards you marked <strong>Review again</strong>.</p>
         </section>
         <section>
           <h3>Export, back up, or recover notes</h3>

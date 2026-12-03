@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
-import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Camera, Crop, ImagePlus, ScanLine, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
 import { partsToText, type ScanPart } from './scanLayout'
-import type { TextResult } from './recognize'
+import { recognizePhotos, type TextResult } from './recognize'
+import { Scanner } from './Scanner'
 import { Modal } from './ui'
 
 export function ScanSource({ photo, name }: { photo?: Blob; name: string }) {
@@ -26,7 +27,41 @@ export function ScanReview({ files, results, lecture = false, newNote = false, o
 }) {
   const [index, setIndex] = useState(0)
   const [drafts, setDrafts] = useState(() => results.map(result => result.parts))
+  const [photos, setPhotos] = useState(files)
+  const [adjust, setAdjust] = useState<File[]>()
+  const [candidate, setCandidate] = useState<{ photo: File; parts: ScanPart[] }>()
+  const [status, setStatus] = useState('')
+  const [reading, setReading] = useState(false)
+  const job = useRef<AbortController>(null)
+  const camera = useRef<HTMLInputElement>(null)
+  const gallery = useRef<HTMLInputElement>(null)
   const draft = drafts[index]
+  const photo = photos[index]
+
+  useEffect(() => () => job.current?.abort(), [])
+
+  async function rerun(source: File) {
+    const controller = new AbortController()
+    job.current = controller
+    setReading(true)
+    setCandidate(undefined)
+    setStatus('')
+    try {
+      const [result] = await recognizePhotos([source], { signal: controller.signal, progress: () => {} })
+      if (controller.signal.aborted) return
+      if (result?.parts.length) setCandidate({ photo: source, parts: result.parts })
+      else setStatus('No readable text this time. Your current text is still here.')
+    } catch {
+      if (!controller.signal.aborted) setStatus('This photo could not be read. Your current text is still here.')
+    } finally {
+      if (!controller.signal.aborted) setReading(false)
+    }
+  }
+
+  function changeSlide(next: number) {
+    setIndex(next)
+    setStatus('')
+  }
   const update = (parts: ScanPart[]) => setDrafts(previous => previous.map((page, i) => i === index ? parts : page))
   const pages = drafts.flatMap((draft, position) => {
     const parts = draft.flatMap(block => block.text.trim() ? [{ ...block, text: block.text.trim() }] : [])
@@ -35,17 +70,52 @@ export function ScanReview({ files, results, lecture = false, newNote = false, o
     return [{ text: partsToText(parts), parts, unreadable: false }]
   })
 
+  if (adjust) return <Scanner files={adjust} replacing={false} correcting onClose={() => setAdjust(undefined)}
+    onPage={(blob, name) => rerun(new File([blob], name + '.jpg', { type: blob.type }))} />
+
   return <Modal title={lecture ? "Review lecture text" : "Review scan"} onClose={onClose} wide>
     <div className="modal-body feature-fields">
       <p className="help">Check the text against the photo. You can fix words before saving.</p>
       {files.length > 1 && <div className="review-navigation">
-        <button className="icon-button bordered" aria-label="Previous photo" disabled={index === 0} onClick={() => setIndex(index - 1)}><ChevronLeft size={18} /></button>
+        <button className="icon-button bordered" aria-label="Previous photo" disabled={reading || !!candidate || index === 0} onClick={() => changeSlide(index - 1)}><ChevronLeft size={18} /></button>
         <span>{lecture ? "Slide" : "Photo"} {index + 1} of {files.length}</span>
-        <button className="icon-button bordered" aria-label="Next photo" disabled={index === files.length - 1} onClick={() => setIndex(index + 1)}><ChevronRight size={18} /></button>
+        <button className="icon-button bordered" aria-label="Next photo" disabled={reading || !!candidate || index === files.length - 1} onClick={() => changeSlide(index + 1)}><ChevronRight size={18} /></button>
       </div>}
       <div className="review-columns">
-        <ScanSource photo={files[index]} name={files[index].name} />
+        <div className="review-image-tools">
+          <ScanSource photo={photo} name={photo.name} />
+          <div className="scan-corrections">
+            <button className="button secondary" disabled={reading || !!candidate} onClick={() => setAdjust([photo])}><Crop size={16} /> Crop or rotate</button>
+            <button className="button secondary" disabled={reading || !!candidate} onClick={() => camera.current?.click()}><Camera size={16} /> Retake photo</button>
+            <button className="button secondary" disabled={reading || !!candidate} onClick={() => gallery.current?.click()}><ImagePlus size={16} /> Replace photo</button>
+            <button className="button secondary" disabled={reading || !!candidate} onClick={() => void rerun(photo)}><ScanLine size={16} /> Read again</button>
+          </div>
+          <input ref={camera} type="file" accept="image/*" capture="environment" aria-label="Retake this slide" hidden onChange={event => {
+            const file = event.currentTarget.files?.[0]
+            event.currentTarget.value = ''
+            if (file) setAdjust([file])
+          }} />
+          <input ref={gallery} type="file" accept="image/*" aria-label="Replace this slide" hidden onChange={event => {
+            const file = event.currentTarget.files?.[0]
+            event.currentTarget.value = ''
+            if (file) setAdjust([file])
+          }} />
+        </div>
         <div className="review-fields">
+          {(reading || status) && <p className="help" role="status">{reading ? 'Reading this photo…' : status}</p>}
+          {candidate && <section className="scan-candidate" aria-label="Newly scanned text">
+            <strong>Newly scanned text</strong>
+            <p>{partsToText(candidate.parts)}</p>
+            <div className="button-row">
+              <button className="button secondary" onClick={() => setCandidate(undefined)}>Keep current text</button>
+              <button className="button primary" onClick={() => {
+                update(candidate.parts)
+                setPhotos(previous => previous.map((item, i) => i === index ? candidate.photo : item))
+                setCandidate(undefined)
+                setStatus('Text replaced for this photo.')
+              }}>Use new text</button>
+            </div>
+          </section>}
           {!draft.length && <p className="help">No readable text. You can type it in using Add text.</p>}
           {draft.map((part, partIndex) => <div className="review-part" key={partIndex}>
             <div className="review-part-tools">
@@ -64,7 +134,7 @@ export function ScanReview({ files, results, lecture = false, newNote = false, o
     </div>
     <footer className="modal-footer">
       <button className="button secondary" onClick={onClose}>Cancel</button>
-      <button className="button primary" disabled={!pages.length} onClick={() => { onAdd(pages); onClose() }}>{newNote ? 'Save as new note' : 'Add text to note'}</button>
+      <button className="button primary" disabled={reading || !!candidate || !pages.length} onClick={() => { onAdd(pages); onClose() }}>{newNote ? 'Save as new note' : 'Add text to note'}</button>
     </footer>
   </Modal>
 }

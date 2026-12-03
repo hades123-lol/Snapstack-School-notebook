@@ -648,3 +648,28 @@ body {
   .study-setup:has(.study-setup-copy) { grid-template-columns: auto minmax(0, 1fr); }
   .study-setup > .button { grid-column: 1 / -1; justify-self: stretch; justify-content: center; margin-top: 5px; }
 }
+
+.card-excerpt mark { color: inherit; background: #ffe8a9; border-radius: 2px; }
+.note-find { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 9px; padding: 8px; border: 1px solid var(--line); border-radius: 11px; background: #f4f8ff; }
+.note-find .field { flex: 1 1 155px; }
+.find-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.find-count { font-size: .8125rem; color: var(--muted); }
+.find-controls { display: flex; gap: 6px; margin-left: auto; }
+.find-controls .button { min-height: 38px; }
+.note-edit-feedback { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; color: var(--ink); font-size: .875rem; }
+.note-edit-feedback:has(button), .note-edit-feedback:has([role="status"]:not(:empty)) { margin-top: 9px; padding: 6px 8px 6px 10px; border: 1px solid var(--line); border-radius: 11px; background: #eff5ff; }
+.note-edit-feedback .button { min-height: 38px; }
+.review-image-tools { min-width: 0; }
+.scan-corrections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin-top: 7px; }
+.scan-corrections .button { justify-content: flex-start; min-height: 42px; padding-inline: 7px; font-size: .8125rem; }
+.scan-corrections svg { flex-shrink: 0; }
+.scan-candidate { display: grid; gap: 8px; background: #eef4ff; border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+.scan-candidate p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.scan-candidate .button-row { flex-wrap: wrap; }
+.study-start-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+@media (max-width: 780px) {
+  .review-image-tools .review-source { position: static; }
+  .study-setup > .study-start-actions { grid-column: 1 / -1; display: grid; }
+  .study-start-actions .button { justify-content: center; }
+  .editor-toolbar > button:last-child { grid-column: 1 / -1; }
+}
