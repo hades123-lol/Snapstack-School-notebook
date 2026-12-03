@@ -21,8 +21,8 @@ export function ScanSource({ photo, name }: { photo?: Blob; name: string }) {
   </figure>
 }
 
-export function ScanReview({ files, results, lecture = false, onAdd, onClose }: {
-  files: File[]; results: TextResult[]; lecture?: boolean; onAdd: (pages: TextResult[]) => void; onClose: () => void
+export function ScanReview({ files, results, lecture = false, newNote = false, onAdd, onClose }: {
+  files: File[]; results: TextResult[]; lecture?: boolean; newNote?: boolean; onAdd: (pages: TextResult[]) => void; onClose: () => void
 }) {
   const [index, setIndex] = useState(0)
   const [drafts, setDrafts] = useState(() => results.map(result => result.parts))
@@ -37,6 +37,7 @@ export function ScanReview({ files, results, lecture = false, onAdd, onClose }: 
 
   return <Modal title={lecture ? "Review lecture text" : "Review scan"} onClose={onClose} wide>
     <div className="modal-body feature-fields">
+      <p className="help">Check the text against the photo. You can fix words before saving.</p>
       {files.length > 1 && <div className="review-navigation">
         <button className="icon-button bordered" aria-label="Previous photo" disabled={index === 0} onClick={() => setIndex(index - 1)}><ChevronLeft size={18} /></button>
         <span>{lecture ? "Slide" : "Photo"} {index + 1} of {files.length}</span>
@@ -63,7 +64,7 @@ export function ScanReview({ files, results, lecture = false, onAdd, onClose }: 
     </div>
     <footer className="modal-footer">
       <button className="button secondary" onClick={onClose}>Cancel</button>
-      <button className="button primary" disabled={!pages.length} onClick={() => { onAdd(pages); onClose() }}>Add reviewed text</button>
+      <button className="button primary" disabled={!pages.length} onClick={() => { onAdd(pages); onClose() }}>{newNote ? 'Save as new note' : 'Add text to note'}</button>
     </footer>
   </Modal>
 }

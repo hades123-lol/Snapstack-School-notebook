@@ -57,10 +57,7 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
 }) {
   const notesById = new Map(notes.map(note => [note.id, note]))
   const available = cards.filter(card => notesById.has(card.noteId))
-  const noteIds = new Set(available.map(card => card.noteId))
-  const subjectIds = new Set(notes.filter(note => noteIds.has(note.id)).map(note => note.subjectId))
-  const studySubjects = subjects.filter(subject => subjectIds.has(subject.id))
-  const [subject, setSubject] = useState(initialSubject ?? studySubjects[0]?.id ?? '')
+  const [subject, setSubject] = useState(initialSubject ?? '')
   const [note, setNote] = useState(initialNote ?? '')
   const [tab, setTab] = useState<'review' | 'cards'>('review')
   const [session, setSession] = useState<Session>()
@@ -195,8 +192,12 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
         </div>
         {tab === 'review' ? <section className="study-card study-setup">
           <BookOpenCheck size={23} aria-hidden="true" />
-          <h3>{due.length} {due.length === 1 ? 'card' : 'cards'} due</h3>
-          {!due.length && <p className="help">{scoped.length ? 'You’re caught up for this selection.' : 'Generate flashcards from a note to start reviewing.'}</p>}
+          <div className="study-setup-copy">
+            <h3>{due.length} {due.length === 1 ? 'card' : 'cards'} to review</h3>
+            <p className="help">{due.length ? 'Type your answer, then check it against the card.' :
+              scoped.length ? 'You’re caught up for this selection.' : 'Generate flashcards from a note to start reviewing.'}</p>
+          </div>
+          {due.length > 0 && <button className="button primary" onClick={() => start(due.map(card => card.id))}>Start review</button>}
         </section> : <div className="study-groups">
           {scopedNotes.filter(item => !selectedNote || item.id === selectedNote).map(entry => {
             const selectedCards = scoped.filter(card => card.noteId === entry.id)
@@ -240,9 +241,6 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
         <p className="help">Create a note to start making flashcards.</p>
       </section>}
     </div>
-    {tab === 'review' && !!due.length && <footer className="study-page-footer">
-      <button className="button primary" onClick={() => start(due.map(card => card.id))}>Start review</button>
-    </footer>}
   </section>
 }
 

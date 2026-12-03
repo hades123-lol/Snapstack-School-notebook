@@ -4,10 +4,11 @@ import { recognizePhotos, type TextResult } from './recognize'
 import { Modal } from './ui'
 import { ScanReview } from './ScanReview'
 
-export function ScanToText({ files, review, lecture = false, onInsert, onPictures, onClose }: {
+export function ScanToText({ files, review, lecture = false, newNote = false, onInsert, onPictures, onClose }: {
   files: File[]
   review: boolean
   lecture?: boolean
+  newNote?: boolean
   onInsert: (pages: TextResult[]) => void
   onPictures: (files: File[]) => void
   onClose: () => void
@@ -47,7 +48,7 @@ export function ScanToText({ files, review, lecture = false, onInsert, onPicture
     return () => controller.abort()
   }, [files, review])
 
-  if (reviewResults) return <ScanReview files={files} results={reviewResults} lecture={lecture} onAdd={onInsert} onClose={onClose} />
+  if (reviewResults) return <ScanReview files={files} results={reviewResults} lecture={lecture} newNote={newNote} onAdd={onInsert} onClose={onClose} />
 
   return <Modal title={lecture ? "Reading lecture slides" : "Scan to text"} onClose={onClose}>
     <div className="modal-body">
@@ -55,7 +56,7 @@ export function ScanToText({ files, review, lecture = false, onInsert, onPicture
         <p className="help" role="status">{message}</p>
         {failed.length > 1 && <ul className="unread-photos">{failed.map((file, index) => <li key={index}>{file.name}</li>)}</ul>}
       </> : <>
-        <p className="help">{review ? 'You can check and edit the text before adding it.' : 'Readable text will go straight into your note.'}</p>
+        <p className="help">{review ? 'You can check and edit the text before adding it.' : newNote ? 'Readable text will be saved in a new note.' : 'Readable text will go into this note.'}</p>
         <div className="scan-progress-heading">
           <div className="loading-result" role="status"><LoaderCircle size={19} className="save-spinner" />{status}</div>
           {progressValue !== undefined && <span>{Math.round(progressValue)}%</span>}

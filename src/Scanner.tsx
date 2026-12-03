@@ -3,21 +3,23 @@ import { Camera, Check, Crop, ImagePlus, RotateCcw, RotateCw, ScanLine } from 'l
 import { drawRotated, fullPage, loadImage, processPage, type Filter, type Point } from './image'
 import { Modal } from './ui'
 
-export function ScanPicker({ onClose, onFiles, single, toText, onLecture }: {
-  onClose: () => void; onFiles: (files: File[], review: boolean) => void; single: boolean; toText: boolean; onLecture?: () => void
+export function ScanPicker({ onClose, onFiles, single, toText, newNote = false, onLecture }: {
+  onClose: () => void; onFiles: (files: File[], review: boolean) => void; single: boolean; toText: boolean; newNote?: boolean; onLecture?: () => void
 }) {
   const camera = useRef<HTMLInputElement>(null)
   const gallery = useRef<HTMLInputElement>(null)
   const [review, setReview] = useState(false)
   return <Modal title={single ? 'Replace scanned page' : toText ? 'Scan to text' : 'Add pictures'} onClose={onClose}>
     <div className="modal-body">
-      <p className="help">{toText ? 'Photograph a slide or choose photos. The text goes straight into your note.' : 'Take a picture or choose images to attach to your note.'}</p>
+      <p className="help">{toText
+        ? newNote ? 'Turn a photo into editable text in a new note.' : 'Turn a photo into editable text in this note.'
+        : 'Take a picture or choose images to attach to your note.'}</p>
       <div className="choice-grid">
         <button className="choice-button" onClick={() => camera.current?.click()}><Camera size={23} /> Take a photo</button>
         <button className="choice-button" onClick={() => gallery.current?.click()}><ImagePlus size={23} /> Choose images</button>
       </div>
       {toText && <label className="review-toggle"><input type="checkbox" checked={review} onChange={event => setReview(event.target.checked)} /> Review before adding text</label>}
-      {onLecture && <button type="button" className="button secondary lecture-entry" onClick={onLecture}><ScanLine size={16} /> Scan an entire lecture</button>}
+      {onLecture && <button type="button" className="button secondary lecture-entry" onClick={onLecture}><ScanLine size={18} /><span><strong>Scan an entire lecture</strong><small>Capture and reorder slides before scanning</small></span></button>}
       <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={event => {
         if (event.target.files?.length) onFiles(Array.from(event.target.files), review)
       }} />

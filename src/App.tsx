@@ -22,7 +22,7 @@ import { summarizeBlocks } from './summary'
 import type { TextResult } from './recognize'
 
 type View = 'all' | 'pinned' | string
-type ScanTarget = { note: string; after: string | null; mode: 'text' | 'picture'; lecture?: boolean; replace?: ScanBlock }
+type ScanTarget = { note?: string; after: string | null; mode: 'text' | 'picture'; lecture?: boolean; replace?: ScanBlock }
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
 type SaveState = 'loading' | 'saved' | 'saving' | 'temporary' | 'error'
 
@@ -264,14 +264,18 @@ export function App() {
   }
 
   function newNote() {
+    const note = createNote([textBlock()])
+    if (note) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.note-title')?.focus())
+  }
+
+  function createNote(blocks: Block[]) {
     const subjectId = libraryRef.current?.subjects.find(subject => subject.id === view)?.id || libraryRef.current?.subjects[0]?.id
     if (!subjectId) { editSubject('new'); return }
-    const note: Note = { id: id(), subjectId, title: '', tags: [], pinned: view === 'pinned', updatedAt: Date.now(), blocks: [textBlock()] }
+    const note: Note = { id: id(), subjectId, title: '', tags: [], pinned: view === 'pinned', updatedAt: Date.now(), blocks }
     commit(current => ({ ...current, notes: [note, ...current.notes] }))
     setQuery('')
     if (view === 'study') setView('all')
     launchNote(note.id)
-    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.note-title')?.focus())
     return note
   }
 
@@ -490,26 +494,23 @@ export function App() {
     setScanTarget(undefined)
   }
 
-  function startScan(mode: ScanTarget['mode']) {
+  function startScan(mode: ScanTarget['mode'], destination?: Note) {
+    if (!destination && !libraryRef.current?.subjects.length) { editSubject('new'); return }
     setScanConfirmation(undefined)
-    const target = note ?? newNote()
-    if (target) {
-      if (!mobileNote) {
-        launchNote(target.id)
-      }
-      setScanTarget({ note: target.id, after: note ? activeBlock : null, mode })
-    }
+    setScanTarget({ note: destination?.id, after: destination ? activeBlock : null, mode })
   }
 
   function insertScannedText(target: ScanTarget, pages: TextResult[]) {
     const blocks = pages.flatMap(page => page.parts.map(part => textBlock(part.style, part.text)))
     const last = blocks.at(-1)
     if (!last) return
-    insertBlocks(target.note, target.after, blocks)
-    setScanTarget(current => current ? { ...current, after: last.id } : current)
+    const noteId = target.note ?? createNote(blocks)?.id
+    if (!noteId) return
+    if (target.note) insertBlocks(noteId, target.after, blocks)
+    setScanTarget(current => current ? { ...current, note: noteId, after: last.id } : current)
     setActiveBlock(last.id)
     setScanConfirmation({
-      note: target.note,
+      note: noteId,
       block: blocks[0].id,
       message: pages.length === 1 ? 'Text added to note' : 'Text added from ' + pages.length + ' photos',
     })
@@ -532,12 +533,14 @@ export function App() {
     const file = id() + '.jpg'
     await saveScan(file, blob)
     const block: ScanBlock = { id: scanTarget.replace?.id ?? id(), kind: 'scan', name, file }
-    if (scanTarget.replace) {
+    if (scanTarget.replace && scanTarget.note) {
       retireScan(scanTarget.replace.file)
       updateNote(scanTarget.note, current => ({ blocks: current.blocks.map(item => item.id === block.id ? block : item) }))
     } else {
-      insertBlocks(scanTarget.note, scanTarget.after, [block])
-      setScanTarget({ ...scanTarget, after: block.id })
+      const noteId = scanTarget.note ?? createNote([block])?.id
+      if (!noteId) { retireScan(file); return }
+      if (scanTarget.note) insertBlocks(noteId, scanTarget.after, [block])
+      setScanTarget({ ...scanTarget, note: noteId, after: block.id })
     }
     setActiveBlock(block.id)
   }
@@ -619,8 +622,8 @@ export function App() {
         <div className="topbar-location">
           <button ref={navigationToggle} className="icon-button mobile-menu" aria-label="Open navigation" aria-expanded={drawer}
             aria-controls="notebook-navigation" onClick={() => setDrawer(true)}><MenuIcon size={22} /></button>
-          <button className="icon-button mobile-back" aria-label="Back to notes" onClick={backToNotes}><ChevronLeft size={22} /></button>
-          <BookOpen size={17} className="breadcrumb-icon" /><span className="desktop-location">{inStudy ? 'Study' : 'Notebook'}</span><span className="mobile-location">{inStudy ? 'Study' : mobileNote && note ? 'Notes' : 'Snapstack'}</span>
+          <button className="icon-button mobile-back" aria-label="Back to notes" onClick={backToNotes}><ChevronLeft size={20} /> Notes</button>
+          <BookOpen size={17} className="breadcrumb-icon" /><span className="desktop-location">{inStudy ? 'Study' : 'Notebook'}</span><span className="mobile-location">{inStudy ? 'Study' : 'Snapstack'}</span>
         </div>
         <div className="topbar-actions">
           <div className={'editor-status save-' + saveState} role="status" title={saveLabel}>
@@ -628,8 +631,7 @@ export function App() {
               : saveState === 'saving' ? <LoaderCircle size={15} className="save-spinner" />
               : <HardDrive size={14} />}<span>{saveLabel}</span>
           </div>
-          {!inStudy && <button className="button secondary export-action" aria-label="Export PDF" onClick={() => setExportOpen(true)} disabled={!library?.notes.length}><Download size={16} /><span>Export PDF</span></button>}
-          <button className="button primary new-note-action" onClick={newNote} disabled={!library}><Plus size={18} /><span>New note</span></button>
+          {!inStudy && <button className="button secondary export-action" aria-label="Export PDF" onClick={() => setExportOpen(true)} disabled={!library?.notes.length}><Download size={16} /><span>Export<span className="export-pdf-word"> PDF</span></span></button>}
         </div>
       </header>
       {(problem || actionProblem || pwaError || needRefresh) && <div className="notice" role="status">
@@ -645,8 +647,11 @@ export function App() {
         <section className="notes-panel" aria-label="Notes list">
           <header className="notes-heading">
             <h1>{section}</h1>
-            <button className="icon-button quick-scan" aria-label="Quick scan to text" title="Scan to text" onClick={() => startScan('text')} disabled={!library}><ScanLine size={17} /> Scan</button>
           </header>
+          <div className="notes-create">
+            <button className="button primary new-note-action" onClick={newNote} disabled={!library}><Plus size={17} /> New note</button>
+            <button className="button secondary" aria-label="Scan to new note" onClick={() => startScan('text')} disabled={!library}><ScanLine size={17} /> Scan</button>
+          </div>
           <div className="search-field">
             <Search size={17} aria-hidden="true" />
             <input ref={searchInput} type="search" value={query} onChange={event => setQuery(event.target.value)}
@@ -684,13 +689,17 @@ export function App() {
               if (block?.kind === 'text') { updateBlock(note.id, block.id, { style }); focusBlock(block.id) }
               else addText(note.id, style)
             }} onMove={(blockId, delta) => moveBlock(note.id, blockId, delta)} onRemove={block => removeBlock(note.id, block)}
-            onScan={() => startScan('text')} onPictures={() => startScan('picture')} onScanEdit={(scan, replace) => void editScan(note.id, scan, replace)} onOcr={scan => setOcr({ note: note.id, scan })}
+            onScan={() => startScan('text', note)} onPictures={() => startScan('picture', note)} onScanEdit={(scan, replace) => void editScan(note.id, scan, replace)} onOcr={scan => setOcr({ note: note.id, scan })}
             onGenerateCards={() => setGenerator({ note: note.id, subject: note.subjectId })} onFlashcard={block => makeFlashcard(note, block)} onSummarize={() => openSummary(note)} onExport={() => setExportOpen(true)} onDelete={() => setDeleteNote(note)}
             scanMessage={scanConfirmation?.note === note.id ? scanConfirmation.message : undefined} /> :
             <div className="editor-panel empty-editor"><FileText size={30} strokeWidth={1.5} /><h2>{cleanQuery ? 'No matching notes' : 'No note selected'}</h2>
-              {!cleanQuery && <button className="button secondary" onClick={() => startScan('text')} disabled={!library}><ScanLine size={16} /> Scan to text</button>}</div>}
+              {!cleanQuery && <p className="help">Choose a note, write a new one, or scan a page.</p>}</div>}
         </div>
       </div>}
+      <nav className="mobile-tabs" aria-label="Quick navigation">
+        <button type="button" aria-current={!inStudy ? 'page' : undefined} onClick={() => browse('all')}><LibraryBig size={19} /> Notes</button>
+        <button type="button" aria-current={inStudy ? 'page' : undefined} onClick={() => { if (!inStudy) openStudy() }}><BookOpenCheck size={19} /> Study</button>
+      </nav>
     </main>
     {subjectDialog && <Modal title={subjectDialog === 'new' ? 'New subject' : 'Edit subject'} onClose={() => setSubjectDialog(undefined)}>
       <form onSubmit={event => { event.preventDefault(); saveSubject() }}>
@@ -731,10 +740,10 @@ export function App() {
     {scanTarget && !scanFiles && (scanTarget.lecture
       ? <LecturePicker onClose={closeScan} onFiles={files => { setReviewScan(true); setScanFiles(files) }} />
       : <ScanPicker onClose={closeScan} onFiles={(files, review) => { setReviewScan(review); setScanFiles(files) }}
-          single={Boolean(scanTarget.replace)} toText={scanTarget.mode === 'text'}
+          single={Boolean(scanTarget.replace)} toText={scanTarget.mode === 'text'} newNote={!scanTarget.note}
           onLecture={scanTarget.mode === 'text' ? () => setScanTarget({ ...scanTarget, lecture: true }) : undefined} />)}
     {scanTarget && scanFiles && (scanTarget.mode === 'text'
-      ? <ScanToText files={scanFiles} review={reviewScan} lecture={scanTarget.lecture} onClose={closeScan} onInsert={pages => insertScannedText(scanTarget, pages)}
+      ? <ScanToText files={scanFiles} review={reviewScan} newNote={!scanTarget.note} lecture={scanTarget.lecture} onClose={closeScan} onInsert={pages => insertScannedText(scanTarget, pages)}
           onPictures={files => { setScanTarget(current => current ? { ...current, mode: 'picture' } : current); setScanFiles(files) }} />
       : <Scanner files={scanFiles} onPage={attachScan} onClose={closeScan} replacing={Boolean(scanTarget.replace)} />)}
     {ocr && <Ocr scan={ocr.scan} onClose={() => setOcr(undefined)} onInsert={parts => {

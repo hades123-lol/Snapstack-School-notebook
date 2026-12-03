@@ -94,6 +94,9 @@ export function Export({ notes, subjects, cards, current, onClose }: { notes: No
         }}>
           <option value="notes">Notes PDF</option><option value="reviewer">Reviewer PDF</option>
         </select></label>
+        <p className="export-type-help">{reviewer
+          ? 'Key points and practice questions, with answers on separate pages.'
+          : 'A copy of your selected notes, including attached photos.'}</p>
         <label className="field export-field">File name<input value={name} disabled={busy} onChange={event => { setName(event.target.value); if (reviewer) rebuild() }} /></label>
         <div className="export-options">
           <label className="field">Paper size<select disabled={busy} value={paper} onChange={event => { setPaper(event.target.value as PdfOptions['paper']); rebuild() }}>

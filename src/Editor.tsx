@@ -11,7 +11,7 @@ const textStyles = [
   { id: 'highlight', label: 'Highlight', icon: Highlighter },
 ] as const
 
-export function Menu({ label, children }: { label: string; children: ReactNode }) {
+export function Menu({ label, trigger, children }: { label: string; trigger?: ReactNode; children: ReactNode }) {
   const ref = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
     const close = (event: PointerEvent) => {
@@ -26,7 +26,7 @@ export function Menu({ label, children }: { label: string; children: ReactNode }
     ref.current.open = false
     ref.current.querySelector('summary')?.focus()
   }}>
-    <summary className="icon-button" aria-label={label}><MoreHorizontal size={19} /></summary>
+    <summary className={trigger ? 'toolbar-scan' : 'icon-button'} aria-label={label}>{trigger ?? <MoreHorizontal size={19} />}</summary>
     <div className="menu-panel" onClick={() => ref.current?.removeAttribute('open')}>{children}</div>
   </details>
 }
@@ -177,16 +177,15 @@ export function Editor(props: EditorProps) {
     </header>
     <div className="editor-toolbar" aria-label="Note tools">
       <div className="toolbar-media" role="group" aria-label="Scan and note actions">
-        <button className="toolbar-scan scan-text-action" aria-label="Scan to text" onClick={props.onScan}><ScanText size={17} /> <span>Scan text</span></button>
-        <button className="toolbar-scan" aria-label="Add picture" onClick={props.onPictures}><FileImage size={17} /> <span>Add photo</span></button>
+        <button className="toolbar-scan scan-text-action" aria-label="Scan to text" onClick={props.onScan}><ScanText size={17} /> <span>Scan to text</span></button>
+        <button className="toolbar-scan" onClick={props.onPictures}><FileImage size={17} /> <span>Add photo</span></button>
         <button className="toolbar-scan" aria-label="Summarize note" onClick={props.onSummarize}><Sparkles size={16} /> <span>Summarize</span></button>
       </div>
-      <div className="toolbar-format" role="group" aria-label="Text formatting">
-        <span className="format-label" aria-hidden="true">Format</span>
-        {textStyles.map(({ id, label, icon: Icon }) => <button key={id} className="icon-button toolbar-button"
-          title={label} aria-label={label} aria-pressed={selected?.kind === 'text' && selected.style === id}
-          onClick={() => props.onStyle(id)}><Icon size={18} /></button>)}
-      </div>
+      <Menu label="Format text" trigger={<><Type size={17} /><span>Format</span><ChevronDown size={13} className="format-chevron" /></>}>
+        {textStyles.map(({ id, label, icon: Icon }) => <button key={id} type="button"
+          aria-pressed={selected?.kind === 'text' && selected.style === id}
+          onClick={() => props.onStyle(id)}><Icon size={17} /> {label}</button>)}
+      </Menu>
     </div>
     {props.scanMessage && <div className="scan-confirmation" role="status"><ScanText size={15} />{props.scanMessage}</div>}
     <div className="note-content" aria-label={'Contents of ' + titleOf(note)}>
@@ -210,7 +209,7 @@ export function Editor(props: EditorProps) {
           <button className="danger-text" onClick={() => props.onRemove(block)}><Trash2 size={15} /> Remove block</button>
         </Menu></div>
       </div>)}
-      <button className="add-block" onClick={() => props.onAdd()}><Plus size={16} /> Add text block</button>
+      <button className="add-block" onClick={() => props.onAdd()}><Plus size={16} /> Add text</button>
     </div>
   </article>
 }
