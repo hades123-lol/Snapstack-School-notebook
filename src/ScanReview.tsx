@@ -40,14 +40,14 @@ export function ScanReview({ files, results, lecture = false, newNote = false, o
 
   useEffect(() => () => job.current?.abort(), [])
 
-  async function rerun(source: File) {
+  async function rerun(source: File, thorough = false) {
     const controller = new AbortController()
     job.current = controller
     setReading(true)
     setCandidate(undefined)
     setStatus('')
     try {
-      const [result] = await recognizePhotos([source], { signal: controller.signal, progress: () => {} })
+      const [result] = await recognizePhotos([source], { signal: controller.signal, thorough, progress: () => {} })
       if (controller.signal.aborted) return
       if (result?.parts.length) setCandidate({ photo: source, parts: result.parts })
       else setStatus('No readable text this time. Your current text is still here.')
@@ -88,7 +88,7 @@ export function ScanReview({ files, results, lecture = false, newNote = false, o
             <button className="button secondary" disabled={reading || !!candidate} onClick={() => setAdjust([photo])}><Crop size={16} /> Crop or rotate</button>
             <button className="button secondary" disabled={reading || !!candidate} onClick={() => camera.current?.click()}><Camera size={16} /> Retake photo</button>
             <button className="button secondary" disabled={reading || !!candidate} onClick={() => gallery.current?.click()}><ImagePlus size={16} /> Replace photo</button>
-            <button className="button secondary" disabled={reading || !!candidate} onClick={() => void rerun(photo)}><ScanLine size={16} /> Read again</button>
+            <button className="button secondary" disabled={reading || !!candidate} onClick={() => void rerun(photo, true)}><ScanLine size={16} /> Enhanced scan</button>
           </div>
           <input ref={camera} type="file" accept="image/*" capture="environment" aria-label="Retake this slide" hidden onChange={event => {
             const file = event.currentTarget.files?.[0]

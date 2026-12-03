@@ -1,5 +1,6 @@
 import type { Page } from 'tesseract.js'
 import { drawRotated, loadImage } from './image'
+import { flattenLighting, sampleLighting } from './scanLighting'
 import { organizePage, partsToText, type ScanPart } from './scanLayout'
 import { asset } from './ui'
 
@@ -33,20 +34,23 @@ function enhanceContrast(surface: HTMLCanvasElement, context: CanvasRenderingCon
 const wordCount = (page: Page) => page.text.match(/[\p{L}\p{N}]{2,}/gu)?.length ?? 0
 
 function quality(page: Page) {
-  const words = wordCount(page)
-  return words ? page.confidence + Math.min(25, 7 * Math.log2(1 + words)) : 0
+  const words = page.blocks?.flatMap(block => block.paragraphs.flatMap(paragraph => paragraph.lines.flatMap(line => line.words))) ?? []
+  const reliable = words.filter(word => word.confidence >= 65 && /[\p{L}\p{N}]{2,}/u.test(word.text)).length
+  const total = wordCount(page)
+  return total ? .8 * page.confidence + 13 * Math.log2(1 + reliable) : 0
 }
 
 export async function recognizePhotos(files: Blob[], options: {
   signal: AbortSignal
+  thorough?: boolean
   progress: (index: number, percent: number | null) => void
 }): Promise<TextResult[]> {
-  const { signal, progress } = options
+  const { signal, progress, thorough = false } = options
   const { createWorker, OEM, PSM } = await import('tesseract.js')
   signal.throwIfAborted()
   const absolute = (path: string) => new URL(asset(path), document.baseURI).href
   let index = 0
-  let retry = false
+  let pass = 0
   let failWorker: (problem: unknown) => void = () => {}
   const fatal = new Promise<never>((_resolve, reject) => { failWorker = reject })
   const opening = createWorker('eng', OEM.LSTM_ONLY, {
@@ -56,7 +60,8 @@ export async function recognizePhotos(files: Blob[], options: {
     cacheMethod: 'none',
     logger: message => {
       if (signal.aborted || message.status !== 'recognizing text') return
-      progress(index, Math.round(retry ? 72 + 27 * message.progress : 72 * message.progress))
+      const marks = [0, 55, 82, 99]
+      progress(index, Math.round(marks[pass] + (marks[pass + 1] - marks[pass]) * message.progress))
     },
     errorHandler: problem => failWorker(problem),
   })
@@ -77,23 +82,34 @@ export async function recognizePhotos(files: Blob[], options: {
     const results: TextResult[] = []
     for (const file of files) {
       signal.throwIfAborted()
-      retry = false
+      pass = 0
       progress(index, null)
-      let input: ReturnType<typeof drawRotated>
+      let image: HTMLImageElement
       try {
-        input = drawRotated(await loadImage(file), 0, 2900, 1400)
+        image = await loadImage(file)
       } catch {
         results.push({ text: '', parts: [], unreadable: true })
         index++
         continue
       }
+      signal.throwIfAborted()
+      const input = drawRotated(image, 0, 2900, 1600)
+      const lighting = sampleLighting(input.surface)
       let page = await read(input.surface, PSM.AUTO)
-      if (page.confidence < 86 || wordCount(page) < 4) {
-        retry = true
-        progress(index, 72)
-        enhanceContrast(input.surface, input.context)
-        const enhanced = await read(input.surface, PSM.SPARSE_TEXT)
-        if (quality(enhanced) > quality(page) + 2) page = enhanced
+      if (thorough || lighting.dark || lighting.uneven || page.confidence < 88 || wordCount(page) < 4) {
+        pass = 1
+        progress(index, 55)
+        flattenLighting(input, lighting)
+        const flattened = await read(input.surface, PSM.AUTO)
+        if (quality(flattened) > quality(page) + 1) page = flattened
+      }
+      if (thorough || page.confidence < 80 || wordCount(page) < 4) {
+        pass = 2
+        progress(index, 82)
+        const contrast = drawRotated(image, 0, 2900, 1600)
+        enhanceContrast(contrast.surface, contrast.context)
+        const sparse = await read(contrast.surface, PSM.SPARSE_TEXT)
+        if (quality(sparse) > quality(page) + 3) page = sparse
       }
       const parts = organizePage(page)
       results.push({ text: partsToText(parts), parts, unreadable: !parts.length })
