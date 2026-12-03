@@ -6,6 +6,7 @@ import { Export } from './Export'
 import { Ocr } from './Ocr'
 import { Scanner, ScanPicker } from './Scanner'
 import { ScanToText } from './ScanToText'
+import { LecturePicker } from './LecturePicker'
 import { NoteSummary } from './NoteSummary'
 import { FlashcardEditor, Study } from './Study'
 import { AutoCards } from './FlashcardGenerator'
@@ -21,7 +22,7 @@ import { summarizeBlocks } from './summary'
 import type { TextResult } from './recognize'
 
 type View = 'all' | 'pinned' | string
-type ScanTarget = { note: string; after: string | null; mode: 'text' | 'picture'; replace?: ScanBlock }
+type ScanTarget = { note: string; after: string | null; mode: 'text' | 'picture'; lecture?: boolean; replace?: ScanBlock }
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
 type SaveState = 'loading' | 'saved' | 'saving' | 'temporary' | 'error'
 
@@ -727,9 +728,13 @@ export function App() {
       <div className="modal-footer"><button className="button secondary" onClick={() => setDeleteNote(undefined)}>Cancel</button>
         <button className="button danger" onClick={() => removeNote(deleteNote)}>Delete note</button></div>
     </Modal>}
-    {scanTarget && !scanFiles && <ScanPicker onClose={closeScan} onFiles={(files, review) => { setReviewScan(review); setScanFiles(files) }} single={Boolean(scanTarget.replace)} toText={scanTarget.mode === 'text'} />}
+    {scanTarget && !scanFiles && (scanTarget.lecture
+      ? <LecturePicker onClose={closeScan} onFiles={files => { setReviewScan(true); setScanFiles(files) }} />
+      : <ScanPicker onClose={closeScan} onFiles={(files, review) => { setReviewScan(review); setScanFiles(files) }}
+          single={Boolean(scanTarget.replace)} toText={scanTarget.mode === 'text'}
+          onLecture={scanTarget.mode === 'text' ? () => setScanTarget({ ...scanTarget, lecture: true }) : undefined} />)}
     {scanTarget && scanFiles && (scanTarget.mode === 'text'
-      ? <ScanToText files={scanFiles} review={reviewScan} onClose={closeScan} onInsert={pages => insertScannedText(scanTarget, pages)}
+      ? <ScanToText files={scanFiles} review={reviewScan} lecture={scanTarget.lecture} onClose={closeScan} onInsert={pages => insertScannedText(scanTarget, pages)}
           onPictures={files => { setScanTarget(current => current ? { ...current, mode: 'picture' } : current); setScanFiles(files) }} />
       : <Scanner files={scanFiles} onPage={attachScan} onClose={closeScan} replacing={Boolean(scanTarget.replace)} />)}
     {ocr && <Ocr scan={ocr.scan} onClose={() => setOcr(undefined)} onInsert={parts => {
@@ -745,7 +750,7 @@ export function App() {
       onRemove={permanentlyDeleteNote} onClose={() => setFeaturePanel(undefined)} />}
     {featurePanel === 'backup' && library && <BackupDialog library={library} onImport={importNotebook} onClose={() => setFeaturePanel(undefined)} />}
     {noteSummary && <NoteSummary noteTitle={titleOf(noteSummary.note)} points={noteSummary.points} onAdd={addSummary} onClose={() => setNoteSummary(undefined)} />}
-    {exportOpen && library && <Export notes={library.notes} subjects={subjects} current={note} onClose={() => setExportOpen(false)} />}
+    {exportOpen && library && <Export notes={library.notes} subjects={subjects} cards={library.cards ?? []} current={note} onClose={() => setExportOpen(false)} />}
     {info && <InfoDialog page={info} onClose={closeInfo} />}
     {installHelp && <Modal title="Install Snapstack" onClose={() => setInstallHelp(false)}>
       <div className="modal-body install-help"><CircleHelp size={23} /><div><p>On iPhone or iPad, open Snapstack in Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</p>

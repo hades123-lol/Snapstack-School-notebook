@@ -21,23 +21,25 @@ export function ScanSource({ photo, name }: { photo?: Blob; name: string }) {
   </figure>
 }
 
-export function ScanReview({ files, results, onAdd, onClose }: {
-  files: File[]; results: TextResult[]; onAdd: (pages: TextResult[]) => void; onClose: () => void
+export function ScanReview({ files, results, lecture = false, onAdd, onClose }: {
+  files: File[]; results: TextResult[]; lecture?: boolean; onAdd: (pages: TextResult[]) => void; onClose: () => void
 }) {
   const [index, setIndex] = useState(0)
   const [drafts, setDrafts] = useState(() => results.map(result => result.parts))
   const draft = drafts[index]
   const update = (parts: ScanPart[]) => setDrafts(previous => previous.map((page, i) => i === index ? parts : page))
-  const pages = drafts.flatMap(draft => {
+  const pages = drafts.flatMap((draft, position) => {
     const parts = draft.flatMap(block => block.text.trim() ? [{ ...block, text: block.text.trim() }] : [])
-    return parts.length ? [{ text: partsToText(parts), parts, unreadable: false }] : []
+    if (!parts.length) return []
+    if (lecture) parts.unshift({ style: 'heading', text: 'Slide ' + (position + 1) })
+    return [{ text: partsToText(parts), parts, unreadable: false }]
   })
 
-  return <Modal title="Review scan" onClose={onClose} wide>
+  return <Modal title={lecture ? "Review lecture text" : "Review scan"} onClose={onClose} wide>
     <div className="modal-body feature-fields">
       {files.length > 1 && <div className="review-navigation">
         <button className="icon-button bordered" aria-label="Previous photo" disabled={index === 0} onClick={() => setIndex(index - 1)}><ChevronLeft size={18} /></button>
-        <span>Photo {index + 1} of {files.length}</span>
+        <span>{lecture ? "Slide" : "Photo"} {index + 1} of {files.length}</span>
         <button className="icon-button bordered" aria-label="Next photo" disabled={index === files.length - 1} onClick={() => setIndex(index + 1)}><ChevronRight size={18} /></button>
       </div>}
       <div className="review-columns">

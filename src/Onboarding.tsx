@@ -33,7 +33,7 @@ export function InfoDialog({ page, onClose }: { page: InfoPage; onClose: () => v
         </section>
         <section>
           <h3>Turn a photo into text</h3>
-          <p>Choose <strong>Scan to text</strong> and take a photo or pick an image. Turn on <strong>Review before adding text</strong> to correct what the scanner reads before adding it to your note. Use <strong>Add photo</strong> to keep the original image in the note.</p>
+          <p>Choose <strong>Scan to text</strong> and take a photo or pick an image. Turn on <strong>Review before adding text</strong> to correct what the scanner reads before adding it to your note. For a batch, choose <strong>Scan an entire lecture</strong> in the scan menu. Use <strong>Add photo</strong> to keep the original image in the note.</p>
         </section>
         <section>
           <h3>Review for class</h3>
@@ -41,7 +41,7 @@ export function InfoDialog({ page, onClose }: { page: InfoPage; onClose: () => v
         </section>
         <section>
           <h3>Export, back up, or recover notes</h3>
-          <p>Use <strong>Export PDF</strong> for a copy you can print or share. To move or recover a notebook, download a JSON backup from <strong>Backup</strong>, then use <strong>Import backup</strong> in the destination browser. <strong>Recently deleted</strong> lets you recover notes before permanent deletion.</p>
+          <p>Use <strong>Export PDF</strong> for a copy you can print or share. Choose <strong>Reviewer PDF</strong> there for key points, practice questions, and an answer key. To move or recover a notebook, download a JSON backup from <strong>Backup</strong>, then use <strong>Import backup</strong> in the destination browser. <strong>Recently deleted</strong> lets you recover notes before permanent deletion.</p>
         </section>
         <section>
           <h3>Install and use offline</h3>

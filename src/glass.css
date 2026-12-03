@@ -586,3 +586,15 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .welcome-card { animation: none; }
 }
+
+.lecture-entry { margin-top: 12px; }
+.lecture-feedback:not(:empty) { margin-top: 15px; color: var(--muted); font-size: .8125rem; }
+.lecture-slides { display: grid; gap: 7px; padding: 0; margin: 8px 0 0; list-style: none; }
+.lecture-slides li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px; border: 1px solid var(--line); border-radius: 11px; background: #f7faff; }
+.lecture-thumb { width: 44px; height: 38px; border-radius: 6px; overflow: hidden; background: var(--soft); }
+.lecture-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lecture-slide-name { min-width: 0; font-size: .8rem; }
+.lecture-slide-name span { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lecture-slide-actions { display: flex; }
+.lecture-slide-actions .icon-button { width: 33px; height: 38px; }
+.export-field { margin-top: 11px; }

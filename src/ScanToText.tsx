@@ -4,9 +4,10 @@ import { recognizePhotos, type TextResult } from './recognize'
 import { Modal } from './ui'
 import { ScanReview } from './ScanReview'
 
-export function ScanToText({ files, review, onInsert, onPictures, onClose }: {
+export function ScanToText({ files, review, lecture = false, onInsert, onPictures, onClose }: {
   files: File[]
   review: boolean
+  lecture?: boolean
   onInsert: (pages: TextResult[]) => void
   onPictures: (files: File[]) => void
   onClose: () => void
@@ -46,9 +47,9 @@ export function ScanToText({ files, review, onInsert, onPictures, onClose }: {
     return () => controller.abort()
   }, [files, review])
 
-  if (reviewResults) return <ScanReview files={files} results={reviewResults} onAdd={onInsert} onClose={onClose} />
+  if (reviewResults) return <ScanReview files={files} results={reviewResults} lecture={lecture} onAdd={onInsert} onClose={onClose} />
 
-  return <Modal title="Scan to text" onClose={onClose}>
+  return <Modal title={lecture ? "Reading lecture slides" : "Scan to text"} onClose={onClose}>
     <div className="modal-body">
       {message ? <>
         <p className="help" role="status">{message}</p>

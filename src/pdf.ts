@@ -1,10 +1,12 @@
 import { jsPDF } from 'jspdf'
+import { cardKey, suggestFlashcards } from './autoCards'
+import { summarizeBlocks } from './summary'
 import { canvasBlob, drawRotated, loadImage } from './image'
-import { longDate, titleOf, type Note, type Subject } from './model'
+import { longDate, titleOf, type Flashcard, type Note, type Subject } from './model'
 import { readScan } from './storage'
 import { asset } from './ui'
 
-export type PdfOptions = { paper: 'a4' | 'letter'; smaller: boolean }
+export type PdfOptions = { paper: 'a4' | 'letter'; smaller: boolean; reviewer?: { title: string; cards: Flashcard[] } }
 
 let fonts: Promise<string[]> | undefined
 function getFonts() {
@@ -28,7 +30,7 @@ export async function exportPdf(notes: Note[], subjects: Subject[], options: Pdf
   pdf.addFileToVFS('Inter-Bold.ttf', bold)
   pdf.addFont('Inter-Regular.ttf', 'Inter', 'normal')
   pdf.addFont('Inter-Bold.ttf', 'Inter', 'bold')
-  pdf.setProperties({ title: notes.length === 1 ? titleOf(notes[0]) : 'Snapstack notes', creator: 'Snapstack' })
+  pdf.setProperties({ title: options.reviewer?.title ?? (notes.length === 1 ? titleOf(notes[0]) : 'Snapstack notes'), creator: 'Snapstack' })
 
   const margin = 46
   const width = pdf.internal.pageSize.getWidth()
@@ -57,6 +59,72 @@ export async function exportPdf(notes: Note[], subjects: Subject[], options: Pdf
       y += lineHeight
     }
     y += 7
+  }
+
+  if (options.reviewer) {
+    const { title, cards } = options.reviewer
+    const accent = '#373fa3'
+    const cardsByNote = new Map<string, Flashcard[]>()
+    for (const card of cards) {
+      const saved = cardsByNote.get(card.noteId)
+      if (saved) saved.push(card)
+      else cardsByNote.set(card.noteId, [card])
+    }
+    const topics = notes.map(note => {
+      const saved = cardsByNote.get(note.id) ?? []
+      const unique = new Map(saved.map(card => [cardKey(card), card]))
+      const answerKey = (answer: string) => answer.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase()
+      const savedAnswers = new Set(saved.map(card => answerKey(card.answer)))
+      const suggested = suggestFlashcards(note, saved).filter(card => !savedAnswers.has(answerKey(card.answer)))
+      const questions = [...unique.values(), ...suggested].slice(0, 5)
+      return { note, points: summarizeBlocks(note.blocks), questions }
+    })
+    const questions = topics.flatMap(topic => topic.questions.map(card => ({ ...card, source: titleOf(topic.note) })))
+    const subjectNames = subjects.filter(subject => notes.some(note => note.subjectId === subject.id)).map(subject => subject.name)
+
+    write('SNAPSTACK REVIEWER', 10, true, false, accent)
+    write(title, 26, true)
+    if (subjectNames.length) write(subjectNames.join('  /  '), 11, false, false, '#52617d')
+    y += 12
+    write('Key points', 19, true, false, accent)
+    for (const { note, points } of topics) {
+      if (y + 80 > height - margin) newPage()
+      write(titleOf(note), 14, true)
+      if (!points.length) write('No readable note text available.', 11, false, false, '#52617d')
+      for (const point of points) write('•  ' + point)
+      y += 7
+    }
+
+    if (y + 90 > height - margin) newPage()
+    write('Practice questions', 19, true, false, accent)
+    if (!questions.length) write('Add more text or flashcards to your notes to include practice questions.', 11, false, false, '#52617d')
+    for (const [index, card] of questions.entries()) {
+      if (y + 66 > height - margin) newPage()
+      write((index + 1) + '. ' + card.prompt)
+      pdf.setDrawColor('#b3bcd0')
+      pdf.line(margin, y + 8, width - margin, y + 8)
+      y += 25
+    }
+
+    if (questions.length) {
+      newPage()
+      write('Answer key', 22, true, false, accent)
+      for (const [index, card] of questions.entries()) {
+        if (y + 48 > height - margin) newPage()
+        write((index + 1) + '. ' + card.answer, 12, true)
+        write(card.source, 10, false, false, '#52617d')
+      }
+    }
+
+    const total = pdf.getNumberOfPages()
+    for (let page = 1; page <= total; page++) {
+      pdf.setPage(page)
+      pdf.setFont('Inter', 'normal')
+      pdf.setFontSize(9)
+      pdf.setTextColor('#52617d')
+      pdf.text(page + ' / ' + total, width - margin, height - 22, { align: 'right' })
+    }
+    return pdf.output('blob')
   }
 
   for (const [index, note] of notes.entries()) {
