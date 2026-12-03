@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, CalendarDays, ChevronDown, FileImage, FileText, Heading, Highlighter, List, ListChecks, MoreHorizontal, Pin, Plus, RotateCw, ScanLine, ScanText, Tag, Trash2, Type } from 'lucide-react'
+import { ArrowDown, ArrowUp, CalendarDays, ChevronDown, FileImage, FileText, Heading, Highlighter, List, ListChecks, Layers, MoreHorizontal, Pin, Plus, RotateCw, ScanLine, ScanText, Sparkles, Tag, Trash2, Type } from 'lucide-react'
 import { longDate, titleOf, type Block, type Note, type ScanBlock, type Subject, type TextBlock, type TextStyle } from './model'
 import { readScan } from './storage'
 
@@ -116,6 +116,8 @@ type EditorProps = {
   onPictures: () => void
   onScanEdit: (scan: ScanBlock, replace: boolean) => void
   onOcr: (scan: ScanBlock) => void
+  onFlashcard: (block?: TextBlock) => void
+  onSummarize: () => void
   onExport: () => void
   onDelete: () => void
   scanMessage?: string
@@ -145,9 +147,13 @@ export function Editor(props: EditorProps) {
         <ChevronDown size={12} />
       </div>
       <div className="button-row editor-actions">
+        <button className="button summary-action" title="Summarize note" aria-label="Summarize note" onClick={props.onSummarize}>
+          <Sparkles size={16} aria-hidden="true" /><span>Summarize</span>
+        </button>
         <button className={'icon-button ' + (note.pinned ? 'pinned' : '')} title={note.pinned ? 'Unpin note' : 'Pin note'}
           aria-label={note.pinned ? 'Unpin note' : 'Pin note'} onClick={() => props.onChange({ pinned: !note.pinned })}><Pin size={18} /></button>
         <Menu label="Note options">
+          <button onClick={() => props.onFlashcard(selected?.kind === 'text' ? selected : undefined)}><Layers size={15} /> Make flashcard</button>
           <button onClick={props.onExport}><FileText size={15} /> Export this note</button>
           <button className="danger-text" onClick={props.onDelete}><Trash2 size={15} /> Delete note</button>
         </Menu>
@@ -191,6 +197,7 @@ export function Editor(props: EditorProps) {
               <button className="scan-ocr" onClick={() => props.onOcr(block)}><ScanText size={16} /> Read text</button></figcaption>
           </figure>}
         <div className="block-actions"><Menu label={'Block ' + (index + 1) + ' options'}>
+          {block.kind === 'text' && block.text.trim() && <button onClick={() => props.onFlashcard(block)}><Layers size={15} /> Make flashcard</button>}
           {block.kind === 'scan' && <>
             <button onClick={() => props.onScanEdit(block, false)}><ScanLine size={15} /> Edit scan</button>
             <button onClick={() => props.onScanEdit(block, true)}><RotateCw size={15} /> Replace scan</button>
@@ -204,6 +211,8 @@ export function Editor(props: EditorProps) {
     </div>
   </article>
 }
+
+
 
 
 

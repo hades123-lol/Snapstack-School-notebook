@@ -75,7 +75,8 @@ export async function readScan(file: string): Promise<Blob> {
 }
 
 export async function pruneScans(library: Library) {
-  const live = new Set(library.notes.flatMap(note => note.blocks.flatMap(block => block.kind === 'scan' ? [block.file] : [])))
+  const notes = [...library.notes, ...(library.trash ?? []).map(entry => entry.note)]
+  const live = new Set(notes.flatMap(note => note.blocks.flatMap(block => block.kind === 'scan' ? [block.file] : [])))
   for (const file of memoryScans.keys()) {
     if (!live.has(file)) memoryScans.delete(file)
   }
@@ -98,3 +99,10 @@ export function retireScan(file: string) {
 
 
 
+
+export async function discardScans(files: string[]) {
+  await Promise.all(files.map(async file => {
+    memoryScans.delete(file)
+    try { await directory?.removeEntry(file) } catch { /* A staged file may never have been written. */ }
+  }))
+}

@@ -1,0 +1,132 @@
+import { colors, id, type Block, type Flashcard, type Library, type Note, type Subject, type TrashedNote } from './model'
+import { discardScans, readScan, saveScan } from './storage'
+
+export const backupLimit = 96 * 1024 * 1024
+const format = 'snapstack-backup'
+
+type Backup = { format: typeof format; library: Library; images: Record<string, string> }
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+const isString = (value: unknown): value is string => typeof value === 'string'
+const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value < 8.64e15
+function list<T>(value: unknown, check: (item: unknown) => item is T): value is T[] {
+  return Array.isArray(value) && value.every(check)
+}
+function isBlock(value: unknown): value is Block {
+  if (!isObject(value) || !isString(value.id)) return false
+  if (value.kind === 'scan') return isString(value.file) && isString(value.name)
+  return value.kind === 'text' && isString(value.text) && ['text', 'heading', 'bullet', 'check', 'highlight'].includes(String(value.style))
+    && (value.checked === undefined || typeof value.checked === 'boolean')
+    && (value.generated === undefined || value.generated === 'summary')
+}
+function isSubject(value: unknown): value is Subject {
+  return isObject(value) && isString(value.id) && isString(value.name)
+    && colors.some(color => color === value.color)
+}
+function isNote(value: unknown): value is Note {
+  return isObject(value) && isString(value.id) && isString(value.subjectId) && isString(value.title)
+    && list(value.tags, isString) && typeof value.pinned === 'boolean' && isTime(value.updatedAt) && list(value.blocks, isBlock)
+}
+function isCard(value: unknown): value is Flashcard {
+  return isObject(value) && isString(value.id) && isString(value.noteId) && isString(value.prompt) && isString(value.answer)
+    && isTime(value.dueAt) && isTime(value.reviewedAt) && typeof value.streak === 'number'
+    && Number.isInteger(value.streak) && value.streak >= 0
+}
+function isTrash(value: unknown): value is TrashedNote {
+  return isObject(value) && isNote(value.note) && isTime(value.deletedAt)
+}
+const allNotes = (library: Library) => [...library.notes, ...(library.trash ?? []).map(entry => entry.note)]
+const scanNames = (library: Library) => new Set(allNotes(library).flatMap(note =>
+  note.blocks.flatMap(block => block.kind === 'scan' ? [block.file] : [])))
+
+async function encode(blob: Blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  const chunks: string[] = []
+  for (let offset = 0; offset < bytes.length; offset += 16384) chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 16384)))
+  return btoa(chunks.join(''))
+}
+
+export async function makeBackup(library: Library): Promise<Blob> {
+  const images: Record<string, string> = Object.create(null)
+  let estimated = new Blob([JSON.stringify(library)]).size
+  for (const file of scanNames(library)) {
+    const image = await readScan(file)
+    estimated += Math.ceil(image.size / 3) * 4 + file.length * 2
+    if (estimated > backupLimit) throw new Error('This notebook is too large for a single backup (96 MB).')
+    images[file] = await encode(image)
+  }
+  const output = new Blob([JSON.stringify({ format, library, images } satisfies Backup)], { type: 'application/json' })
+  if (output.size > backupLimit) throw new Error('This notebook is too large for a single backup (96 MB).')
+  return output
+}
+
+async function readBackup(file: File): Promise<Backup> {
+  if (file.size > backupLimit) throw new Error('This backup is larger than 96 MB.')
+  let raw: unknown
+  try { raw = JSON.parse(await file.text()) } catch { throw new Error('Choose a Snapstack backup JSON file.') }
+  if (!isObject(raw) || raw.format !== format || !isObject(raw.library) || !isObject(raw.images)) throw new Error('Choose a Snapstack backup JSON file.')
+  const value = raw.library
+  if (value.version !== 1 || !list(value.subjects, isSubject) || !list(value.notes, isNote)
+    || (value.cards !== undefined && !list(value.cards, isCard))
+    || (value.trash !== undefined && !list(value.trash, isTrash))) throw new Error('This backup contains invalid notebook data.')
+  const library: Library = { version: 1, subjects: value.subjects, notes: value.notes, cards: value.cards, trash: value.trash }
+  const notes = allNotes(library)
+  const subjectIds = new Set(library.subjects.map(subject => subject.id))
+  if (subjectIds.size !== library.subjects.length || new Set(notes.map(note => note.id)).size !== notes.length
+    || notes.some(note => !subjectIds.has(note.subjectId))) throw new Error('This backup has conflicting notes or subjects.')
+  const images: Record<string, string> = Object.create(null)
+  for (const name of scanNames(library)) {
+    const image = raw.images[name]
+    if (typeof image !== 'string' || !image.startsWith('/9j/')) throw new Error('A scanned image is missing or damaged in this backup.')
+    images[name] = image
+  }
+  return { format, library, images }
+}
+
+export async function restoreBackup(file: File, current: Library, persist: (library: Library) => Promise<void>) {
+  const source = await readBackup(file)
+  const noteIds = new Map(allNotes(source.library).map(note => [note.id, id()]))
+  const subjectIds = new Map<string, string>()
+  const subjects = [...current.subjects]
+  for (const subject of source.library.subjects) {
+    let match = subjects.find(item => item.name.trim().toLowerCase() === subject.name.trim().toLowerCase())
+    if (!match) { match = { ...subject, id: id() }; subjects.push(match) }
+    subjectIds.set(subject.id, match.id)
+  }
+  const firstSubject = subjects[0]
+  if (!firstSubject && noteIds.size) throw new Error('This backup does not contain a subject for its notes.')
+  const scans = new Map<string, string>()
+  try {
+    for (const [name, content] of Object.entries(source.images)) {
+      const value = id() + '.jpg'
+      scans.set(name, value)
+      const decoded = atob(content)
+      const bytes = Uint8Array.from(decoded, character => character.charCodeAt(0))
+      await saveScan(value, new Blob([bytes], { type: 'image/jpeg' }))
+    }
+    function copyNote(note: Note): Note {
+      return {
+        ...note,
+        id: noteIds.get(note.id)!,
+        subjectId: subjectIds.get(note.subjectId) ?? firstSubject.id,
+        blocks: note.blocks.map(block => block.kind === 'text' ? { ...block, id: id() } :
+          { ...block, id: id(), file: scans.get(block.file)! }),
+      }
+    }
+    const library: Library = {
+      version: 1,
+      subjects,
+      notes: [...current.notes, ...source.library.notes.map(copyNote)],
+      trash: [...(current.trash ?? []), ...(source.library.trash ?? []).map(entry => ({ ...entry, note: copyNote(entry.note) }))],
+      cards: [...(current.cards ?? []), ...(source.library.cards ?? []).flatMap(card => {
+        const noteId = noteIds.get(card.noteId)
+        return noteId ? [{ ...card, id: id(), noteId }] : []
+      })],
+    }
+    await persist(library)
+    return library
+  } catch (error) {
+    await discardScans([...scans.values()])
+    throw error
+  }
+}
+

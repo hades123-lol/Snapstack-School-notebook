@@ -22,8 +22,9 @@ function canvas(width: number, height: number) {
   return { surface, context }
 }
 
-export function drawRotated(image: HTMLImageElement, quarterTurns: number, limit = 1800) {
-  const ratio = Math.min(1, limit / Math.max(image.naturalWidth, image.naturalHeight))
+export function drawRotated(image: HTMLImageElement, quarterTurns: number, limit = 1800, minimum = 0) {
+  const longest = Math.max(image.naturalWidth, image.naturalHeight)
+  const ratio = Math.min(limit / longest, Math.max(1, minimum / longest))
   const width = Math.max(1, Math.round(image.naturalWidth * ratio))
   const height = Math.max(1, Math.round(image.naturalHeight * ratio))
   const sideways = quarterTurns % 2 !== 0
@@ -33,6 +34,7 @@ export function drawRotated(image: HTMLImageElement, quarterTurns: number, limit
   context.fillRect(0, 0, surface.width, surface.height)
   context.translate(surface.width / 2, surface.height / 2)
   context.rotate(quarterTurns * Math.PI / 2)
+  context.imageSmoothingQuality = 'high'
   context.drawImage(image, -width / 2, -height / 2, width, height)
   return result
 }
@@ -103,3 +105,4 @@ export async function processPage(image: HTMLImageElement, rotation: number, poi
   target.context.putImageData(pixels, 0, 0)
   return canvasBlob(target.surface, 0.91)
 }
+

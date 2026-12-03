@@ -1,7 +1,41 @@
-import { canvasBlob, drawRotated, loadImage } from './image'
+import type { Page } from 'tesseract.js'
+import { drawRotated, loadImage } from './image'
+import { organizePage, partsToText, type ScanPart } from './scanLayout'
 import { asset } from './ui'
 
-export type TextResult = { text: string; unreadable: boolean }
+export type TextResult = { text: string; parts: ScanPart[]; unreadable: boolean }
+
+function enhanceContrast(surface: HTMLCanvasElement, context: CanvasRenderingContext2D) {
+  const pixels = context.getImageData(0, 0, surface.width, surface.height)
+  const histogram = new Uint32Array(256)
+  const data = pixels.data
+  for (let i = 0; i < data.length; i += 4) {
+    const gray = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2])
+    histogram[gray]++
+    data[i] = gray
+  }
+  const pixelCount = data.length / 4
+  function percentile(percent: number) {
+    let count = 0
+    return histogram.findIndex(value => (count += value) >= pixelCount * percent)
+  }
+  const low = percentile(0.008)
+  const high = percentile(0.993)
+  const inverted = percentile(0.5) < 120
+  const range = Math.max(25, high - low)
+  for (let i = 0; i < data.length; i += 4) {
+    const value = Math.max(0, Math.min(255, 255 * (data[i] - low) / range))
+    data[i] = data[i + 1] = data[i + 2] = inverted ? 255 - value : value
+  }
+  context.putImageData(pixels, 0, 0)
+}
+
+const wordCount = (page: Page) => page.text.match(/[\p{L}\p{N}]{2,}/gu)?.length ?? 0
+
+function quality(page: Page) {
+  const words = wordCount(page)
+  return words ? page.confidence + Math.min(25, 7 * Math.log2(1 + words)) : 0
+}
 
 export async function recognizePhotos(files: Blob[], options: {
   signal: AbortSignal
@@ -12,6 +46,7 @@ export async function recognizePhotos(files: Blob[], options: {
   signal.throwIfAborted()
   const absolute = (path: string) => new URL(asset(path), document.baseURI).href
   let index = 0
+  let retry = false
   let failWorker: (problem: unknown) => void = () => {}
   const fatal = new Promise<never>((_resolve, reject) => { failWorker = reject })
   const opening = createWorker('eng', OEM.LSTM_ONLY, {
@@ -20,7 +55,8 @@ export async function recognizePhotos(files: Blob[], options: {
     langPath: absolute('ocr'),
     cacheMethod: 'none',
     logger: message => {
-      if (!signal.aborted && message.status === 'recognizing text') progress(index, Math.round(message.progress * 100))
+      if (signal.aborted || message.status !== 'recognizing text') return
+      progress(index, Math.round(retry ? 72 + 27 * message.progress : 72 * message.progress))
     },
     errorHandler: problem => failWorker(problem),
   })
@@ -28,24 +64,40 @@ export async function recognizePhotos(files: Blob[], options: {
   signal.addEventListener('abort', stop, { once: true })
   try {
     const worker = await Promise.race([opening, fatal])
-    await Promise.race([worker.setParameters({ tessedit_pageseg_mode: PSM.AUTO }), fatal])
+    let currentMode: typeof PSM.AUTO | typeof PSM.SPARSE_TEXT | undefined
+    async function read(surface: HTMLCanvasElement, mode: typeof PSM.AUTO | typeof PSM.SPARSE_TEXT) {
+      signal.throwIfAborted()
+      if (currentMode !== mode) {
+        await Promise.race([worker.setParameters({ tessedit_pageseg_mode: mode }), fatal])
+        currentMode = mode
+      }
+      return (await Promise.race([worker.recognize(surface, { rotateAuto: true }, { blocks: true }), fatal])).data
+    }
+
     const results: TextResult[] = []
     for (const file of files) {
       signal.throwIfAborted()
+      retry = false
       progress(index, null)
-      let input: Blob
+      let input: ReturnType<typeof drawRotated>
       try {
-        const image = await loadImage(file)
-        input = await canvasBlob(drawRotated(image, 0, 2600).surface, 0.95)
+        input = drawRotated(await loadImage(file), 0, 2900, 1400)
       } catch {
-        results.push({ text: '', unreadable: true })
+        results.push({ text: '', parts: [], unreadable: true })
         index++
         continue
       }
-      signal.throwIfAborted()
-      const result = await Promise.race([worker.recognize(input), fatal])
-      const text = result.data.text.trim()
-      results.push({ text, unreadable: !/[\p{L}\p{N}]/u.test(text) })
+      let page = await read(input.surface, PSM.AUTO)
+      if (page.confidence < 86 || wordCount(page) < 4) {
+        retry = true
+        progress(index, 72)
+        enhanceContrast(input.surface, input.context)
+        const enhanced = await read(input.surface, PSM.SPARSE_TEXT)
+        if (quality(enhanced) > quality(page) + 2) page = enhanced
+      }
+      const parts = organizePage(page)
+      results.push({ text: partsToText(parts), parts, unreadable: !parts.length })
+      progress(index, 100)
       index++
     }
     return results
@@ -54,4 +106,3 @@ export async function recognizePhotos(files: Blob[], options: {
     void opening.then(worker => worker.terminate()).catch(() => {})
   }
 }
-

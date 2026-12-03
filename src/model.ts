@@ -2,11 +2,13 @@ export const colors = ['violet', 'blue', 'mint', 'peach', 'pink'] as const
 
 export type Subject = { id: string; name: string; color: typeof colors[number] }
 export type TextStyle = 'text' | 'heading' | 'bullet' | 'check' | 'highlight'
-export type TextBlock = { id: string; kind: 'text'; style: TextStyle; text: string; checked?: boolean }
+export type TextBlock = { id: string; kind: 'text'; style: TextStyle; text: string; checked?: boolean; generated?: 'summary' }
 export type ScanBlock = { id: string; kind: 'scan'; file: string; name: string }
 export type Block = TextBlock | ScanBlock
 export type Note = { id: string; subjectId: string; title: string; tags: string[]; pinned: boolean; updatedAt: number; blocks: Block[] }
-export type Library = { version: 1; subjects: Subject[]; notes: Note[] }
+export type Flashcard = { id: string; noteId: string; prompt: string; answer: string; dueAt: number; reviewedAt: number; streak: number }
+export type TrashedNote = { note: Note; deletedAt: number }
+export type Library = { version: 1; subjects: Subject[]; notes: Note[]; cards?: Flashcard[]; trash?: TrashedNote[] }
 
 export const id = () => crypto.randomUUID()
 export const textBlock = (style: TextStyle = 'text', text = ''): TextBlock => ({ id: id(), kind: 'text', style, text })
@@ -54,5 +56,7 @@ export function excerpt(note: Note) {
   return note.blocks.find((block): block is TextBlock => block.kind === 'text' && Boolean(block.text.trim()))?.text
     || (note.blocks.some(block => block.kind === 'scan') ? 'Scanned pages' : 'Empty note')
 }
+
+
 
 

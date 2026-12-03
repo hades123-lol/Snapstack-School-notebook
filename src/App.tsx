@@ -1,14 +1,21 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { BookOpen, Check, ChevronDown, ChevronLeft, CircleHelp, CloudOff, Download, FileText, HardDrive, LibraryBig, LoaderCircle, Menu as MenuIcon, Pin, Plus, ScanLine, Search, Smartphone, Sparkles, X } from 'lucide-react'
+import { Archive, BookOpen, BookOpenCheck, Check, ChevronDown, ChevronLeft, CircleHelp, CloudOff, Download, FileText, HardDrive, LibraryBig, LoaderCircle, Menu as MenuIcon, Pin, Plus, ScanLine, Search, Smartphone, Sparkles, Trash2, X } from 'lucide-react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Editor, Menu } from './Editor'
 import { Export } from './Export'
 import { Ocr } from './Ocr'
 import { Scanner, ScanPicker } from './Scanner'
 import { ScanToText } from './ScanToText'
-import { colors, excerpt, id, shortDate, textBlock, titleOf, type Block, type Library, type Note, type ScanBlock, type Subject, type TextBlock, type TextStyle } from './model'
+import { NoteSummary } from './NoteSummary'
+import { FlashcardEditor, Study } from './Study'
+import { Trash } from './Trash'
+import { BackupDialog } from './BackupDialog'
+import { restoreBackup } from './backup'
+import { colors, excerpt, id, shortDate, textBlock, titleOf, type Block, type Flashcard, type Library, type Note, type ScanBlock, type Subject, type TextBlock, type TextStyle } from './model'
 import { openLibrary, pruneScans, readScan, retireScan, saveLibrary, saveScan } from './storage'
-import { asset, Modal } from './ui'
+import { asset, Modal, StartupIntro } from './ui'
+import { summarizeBlocks } from './summary'
+import type { TextResult } from './recognize'
 
 type View = 'all' | 'pinned' | string
 type ScanTarget = { note: string; after: string | null; mode: 'text' | 'picture'; replace?: ScanBlock }
@@ -44,11 +51,16 @@ export function App() {
   const [subjectColor, setSubjectColor] = useState<Subject['color']>('violet')
   const [subjectError, setSubjectError] = useState('')
   const [deleteNote, setDeleteNote] = useState<Note>()
+  const [deleteSubject, setDeleteSubject] = useState<{ subject: Subject; destination: string }>()
   const [scanTarget, setScanTarget] = useState<ScanTarget>()
   const [scanFiles, setScanFiles] = useState<File[]>()
+  const [reviewScan, setReviewScan] = useState(false)
   const [scanConfirmation, setScanConfirmation] = useState<{ note: string; block: string; message: string }>()
   const [ocr, setOcr] = useState<{ note: string; scan: ScanBlock }>()
   const [exportOpen, setExportOpen] = useState(false)
+  const [noteSummary, setNoteSummary] = useState<{ note: Note; points: string[] }>()
+  const [featurePanel, setFeaturePanel] = useState<'study' | 'trash' | 'backup'>()
+  const [cardDraft, setCardDraft] = useState<{ note: Note; source: string; selection: string }>()
   const [installHelp, setInstallHelp] = useState(false)
   const [installEvent, setInstallEvent] = useState<InstallEvent>()
   const [installed, setInstalled] = useState(installIsStandalone)
@@ -251,11 +263,84 @@ export function App() {
     if (subjectDialog === 'new') browse(subject.id)
   }
 
+  function confirmSubjectDeletion(subject: Subject) {
+    const alternatives = libraryRef.current?.subjects.filter(item => item.id !== subject.id) ?? []
+    const destination = alternatives.find(item => item.id === 'general') ?? alternatives[0]
+    setDeleteSubject({ subject, destination: destination?.id ?? '' })
+  }
+
+  function removeSubject() {
+    if (!deleteSubject) return
+    const { subject, destination } = deleteSubject
+    commit(current => {
+      const subjects = current.subjects.filter(item => item.id !== subject.id)
+      const needsDestination = current.notes.some(note => note.subjectId === subject.id)
+        || current.trash?.some(entry => entry.note.subjectId === subject.id)
+      let target = subjects.find(item => item.id === destination) ?? subjects[0]
+      if (needsDestination && !target) {
+        target = { id: id(), name: subject.name.toLowerCase() === 'unfiled' ? 'General' : 'Unfiled', color: 'violet' }
+        subjects.push(target)
+      }
+      const move = (note: Note): Note => target && note.subjectId === subject.id ? { ...note, subjectId: target.id } : note
+      return {
+        ...current,
+        subjects,
+        notes: current.notes.map(move),
+        trash: current.trash?.map(entry => ({ ...entry, note: move(entry.note) })),
+      }
+    })
+    setDeleteSubject(undefined)
+    if (view === subject.id) browse('all')
+  }
+
   function insertBlocks(noteId: string, after: string | null, blocks: Block[]) {
     updateNote(noteId, note => {
       const position = note.blocks.findIndex(block => block.id === after)
       const index = position < 0 ? note.blocks.length : position + 1
       return { blocks: [...note.blocks.slice(0, index), ...blocks, ...note.blocks.slice(index)] }
+    })
+  }
+
+  function makeFlashcard(note: Note, block?: TextBlock) {
+    const area = block ? document.querySelector<HTMLTextAreaElement>('[data-block="' + block.id + '"]') : null
+    const selection = area?.value.slice(area.selectionStart, area.selectionEnd).trim() ?? ''
+    setCardDraft({ note, source: block?.text.trim() ?? '', selection })
+  }
+
+  function saveCard(card: Flashcard) {
+    commit(current => ({ ...current, cards: [...(current.cards ?? []), card] }))
+    setCardDraft(undefined)
+    setFeaturePanel('study')
+  }
+
+  async function importNotebook(file: File) {
+    if (!libraryRef.current) throw new Error('The notebook is still opening.')
+    const saved = await restoreBackup(file, libraryRef.current, async snapshot => {
+      if (storageAvailable.current) await saveLibrary(snapshot)
+    })
+    libraryRef.current = saved
+    setLibrary(saved)
+    if (storageAvailable.current) {
+      setSaveState('saved')
+      setProblem('')
+    }
+  }
+
+  function openSummary(note: Note) {
+    setNoteSummary({ note, points: summarizeBlocks(note.blocks) })
+  }
+
+  function addSummary() {
+    if (!noteSummary?.points.length) return
+    const heading: TextBlock = { ...textBlock('heading', 'Summary'), generated: 'summary' }
+    const points: TextBlock[] = noteSummary.points.map(point => ({ ...textBlock('bullet', point), generated: 'summary' }))
+    insertBlocks(noteSummary.note.id, null, [heading, ...points])
+    setNoteSummary(undefined)
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    requestAnimationFrame(() => {
+      document.querySelector('[data-block="' + heading.id + '"]')?.scrollIntoView({
+        block: 'start', behavior: reduceMotion ? 'auto' : 'smooth',
+      })
     })
   }
 
@@ -311,14 +396,41 @@ export function App() {
   }
 
   function removeNote(note: Note) {
-    note.blocks.forEach(block => { if (block.kind === 'scan') retireScan(block.file) })
-    commit(current => ({ ...current, notes: current.notes.filter(item => item.id !== note.id) }))
+    commit(current => ({
+      ...current,
+      notes: current.notes.filter(item => item.id !== note.id),
+      trash: [{ note, deletedAt: Date.now() }, ...(current.trash ?? [])],
+    }))
     if (selected === note.id) { setSelected(undefined); setMobileNote(false) }
     setDeleteNote(undefined)
   }
 
+  function restoreNote(noteId: string) {
+    commit(current => {
+      const entry = current.trash?.find(item => item.note.id === noteId)
+      if (!entry) return current
+      return {
+        ...current,
+        notes: [entry.note, ...current.notes],
+        trash: current.trash?.filter(item => item.note.id !== noteId),
+      }
+    })
+  }
+
+  function permanentlyDeleteNote(noteId: string) {
+    const entry = libraryRef.current?.trash?.find(item => item.note.id === noteId)
+    if (!entry) return
+    entry.note.blocks.forEach(block => { if (block.kind === 'scan') retireScan(block.file) })
+    commit(current => ({
+      ...current,
+      trash: current.trash?.filter(item => item.note.id !== noteId),
+      cards: current.cards?.filter(card => card.noteId !== noteId),
+    }))
+  }
+
   function closeScan() {
     setScanFiles(undefined)
+    setReviewScan(false)
     setScanTarget(undefined)
   }
 
@@ -333,8 +445,8 @@ export function App() {
     }
   }
 
-  function insertScannedText(target: ScanTarget, texts: string[]) {
-    const blocks = texts.map(text => textBlock('text', text))
+  function insertScannedText(target: ScanTarget, pages: TextResult[]) {
+    const blocks = pages.flatMap(page => page.parts.map(part => textBlock(part.style, part.text)))
     const last = blocks.at(-1)
     if (!last) return
     insertBlocks(target.note, target.after, blocks)
@@ -343,7 +455,7 @@ export function App() {
     setScanConfirmation({
       note: target.note,
       block: blocks[0].id,
-      message: texts.length === 1 ? 'Text added to note' : 'Text added from ' + texts.length + ' photos',
+      message: pages.length === 1 ? 'Text added to note' : 'Text added from ' + pages.length + ' photos',
     })
   }
 
@@ -388,6 +500,10 @@ export function App() {
   }
 
   const subjects = library?.subjects ?? []
+  const deleteAlternatives = deleteSubject ? subjects.filter(subject => subject.id !== deleteSubject.subject.id) : []
+  const affectedNotes = deleteSubject && library
+    ? [...library.notes, ...(library.trash ?? []).map(entry => entry.note)].filter(note => note.subjectId === deleteSubject.subject.id).length
+    : 0
   const activeSubject = subjects.find(subject => subject.id === view)
   const section = activeSubject?.name ?? (view === 'pinned' ? 'Pinned notes' : 'All notes')
   const cleanQuery = query.toLowerCase().trim()
@@ -400,6 +516,7 @@ export function App() {
   const saveLabel = { loading: 'Opening notebook…', saving: 'Saving…', saved: 'Saved on this device', temporary: 'Temporary session', error: 'Changes not saved' }[saveState]
 
   return <div className={'app-shell' + (mobileNote && note ? ' showing-note' : '')}>
+    <StartupIntro />
     <div className={'drawer-backdrop' + (drawer ? ' backdrop-open' : '')} aria-hidden="true" onClick={closeNavigation} />
     <aside id="notebook-navigation" className={'sidebar' + (drawer ? ' drawer-open' : '')} aria-label="Notebook navigation"
       role={drawer ? 'dialog' : undefined} aria-modal={drawer || undefined} onKeyDown={handleNavigationKeys}>
@@ -410,15 +527,23 @@ export function App() {
       <div className="sidebar-content">
         <nav className="main-nav" aria-label="Workspace">
           <button className={view === 'all' ? 'nav-active' : ''} aria-current={view === 'all' ? 'page' : undefined} onClick={() => browse('all')}><LibraryBig size={18} /> All notes</button>
+          <button disabled={!library} onClick={() => setFeaturePanel('study')}><BookOpenCheck size={18} /> Study</button>
           <button className={view === 'pinned' ? 'nav-active' : ''} aria-current={view === 'pinned' ? 'page' : undefined} onClick={() => browse('pinned')}><Pin size={18} /> Pinned</button>
         </nav>
         <div className="sidebar-heading subject-heading"><span>Subjects</span><button className="icon-button" title="Add subject" aria-label="Add subject" onClick={() => editSubject('new')}><Plus size={17} /></button></div>
         <nav className="subject-nav" aria-label="Subjects">{subjects.map(subject => <div key={subject.id} className={'nav-subject subject-' + subject.color + (view === subject.id ? ' nav-active' : '')}>
           <button aria-current={view === subject.id ? 'page' : undefined} onClick={() => browse(subject.id)}><span className="subject-dot" />{subject.name}</button>
-          <Menu label={subject.name + ' options'}><button onClick={() => editSubject(subject)}>Edit subject</button></Menu>
+          <Menu label={subject.name + ' options'}>
+            <button onClick={() => editSubject(subject)}>Edit subject</button>
+            <button className="danger-text" onClick={() => confirmSubjectDeletion(subject)}><Trash2 size={15} /> Delete subject</button>
+          </Menu>
         </div>)}</nav>
       </div>
       <div className="sidebar-footer">
+        <nav className="main-nav secondary-nav" aria-label="Notebook management">
+          <button disabled={!library} onClick={() => setFeaturePanel('backup')}><Archive size={16} /> Backup</button>
+          <button disabled={!library} onClick={() => setFeaturePanel('trash')}><Trash2 size={16} /> Recently deleted</button>
+        </nav>
         {!installed && <button className="install-button" onClick={() => void install()}>
           <span className="install-icon"><Smartphone size={17} /></span>
           <span>Install Snapstack</span>
@@ -493,7 +618,7 @@ export function App() {
               else addText(note.id, style)
             }} onMove={(blockId, delta) => moveBlock(note.id, blockId, delta)} onRemove={block => removeBlock(note.id, block)}
             onScan={() => startScan('text')} onPictures={() => startScan('picture')} onScanEdit={(scan, replace) => void editScan(note.id, scan, replace)} onOcr={scan => setOcr({ note: note.id, scan })}
-            onExport={() => setExportOpen(true)} onDelete={() => setDeleteNote(note)}
+            onFlashcard={block => makeFlashcard(note, block)} onSummarize={() => openSummary(note)} onExport={() => setExportOpen(true)} onDelete={() => setDeleteNote(note)}
             scanMessage={scanConfirmation?.note === note.id ? scanConfirmation.message : undefined} /> :
             <div className="editor-panel empty-editor"><FileText size={30} strokeWidth={1.5} /><h2>{cleanQuery ? 'No matching notes' : 'No note selected'}</h2>
               {!cleanQuery && <button className="button secondary" onClick={() => startScan('text')} disabled={!library}><ScanLine size={16} /> Scan to text</button>}</div>}
@@ -514,22 +639,48 @@ export function App() {
           <button type="submit" className="button primary">{subjectDialog === 'new' ? 'Create subject' : 'Save changes'}</button></div>
       </form>
     </Modal>}
+    {deleteSubject && <Modal title="Delete subject?" onClose={() => setDeleteSubject(undefined)}>
+      <div className="modal-body feature-fields">
+        <p className="help">Remove <strong>{deleteSubject.subject.name}</strong> from your subjects?</p>
+        {affectedNotes > 0 && <>
+          <p className="help">{affectedNotes === 1 ? 'Its note and attachments will be kept.' : 'Its ' + affectedNotes + ' notes and their attachments will be kept.'}</p>
+          {deleteAlternatives.length > 0 ? <label className="field">Move notes to
+            <select value={deleteSubject.destination} onChange={event => setDeleteSubject({ ...deleteSubject, destination: event.target.value })}>
+              {deleteAlternatives.map(subject => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
+            </select>
+          </label> : <p className="help">They will move to a new subject named <strong>{deleteSubject.subject.name.toLowerCase() === 'unfiled' ? 'General' : 'Unfiled'}</strong>.</p>}
+        </>}
+      </div>
+      <footer className="modal-footer">
+        <button type="button" className="button secondary" onClick={() => setDeleteSubject(undefined)}>Cancel</button>
+        <button type="button" className="button danger" onClick={removeSubject}>Delete subject</button>
+      </footer>
+    </Modal>}
     {deleteNote && <Modal title="Delete note?" onClose={() => setDeleteNote(undefined)}>
-      <div className="modal-body"><p className="help">“{titleOf(deleteNote)}” and its scanned pages will be removed from this device.</p></div>
+      <div className="modal-body"><p className="help">“{titleOf(deleteNote)}” and its scanned pages will move to Recently deleted.</p></div>
       <div className="modal-footer"><button className="button secondary" onClick={() => setDeleteNote(undefined)}>Cancel</button>
         <button className="button danger" onClick={() => removeNote(deleteNote)}>Delete note</button></div>
     </Modal>}
-    {scanTarget && !scanFiles && <ScanPicker onClose={closeScan} onFiles={setScanFiles} single={Boolean(scanTarget.replace)} toText={scanTarget.mode === 'text'} />}
+    {scanTarget && !scanFiles && <ScanPicker onClose={closeScan} onFiles={(files, review) => { setReviewScan(review); setScanFiles(files) }} single={Boolean(scanTarget.replace)} toText={scanTarget.mode === 'text'} />}
     {scanTarget && scanFiles && (scanTarget.mode === 'text'
-      ? <ScanToText files={scanFiles} onClose={closeScan} onInsert={texts => insertScannedText(scanTarget, texts)}
-          onPictures={files => { setScanTarget({ ...scanTarget, mode: 'picture' }); setScanFiles(files) }} />
+      ? <ScanToText files={scanFiles} review={reviewScan} onClose={closeScan} onInsert={pages => insertScannedText(scanTarget, pages)}
+          onPictures={files => { setScanTarget(current => current ? { ...current, mode: 'picture' } : current); setScanFiles(files) }} />
       : <Scanner files={scanFiles} onPage={attachScan} onClose={closeScan} replacing={Boolean(scanTarget.replace)} />)}
-    {ocr && <Ocr scan={ocr.scan} onClose={() => setOcr(undefined)} onInsert={value => {
-      const block = textBlock('text', value)
-      insertBlocks(ocr.note, ocr.scan.id, [block])
+    {ocr && <Ocr scan={ocr.scan} onClose={() => setOcr(undefined)} onInsert={parts => {
+      const blocks = parts.map(part => textBlock(part.style, part.text))
+      insertBlocks(ocr.note, ocr.scan.id, blocks)
       setOcr(undefined)
-      focusBlock(block.id)
+      if (blocks[0]) focusBlock(blocks[0].id)
     }} />}
+    {cardDraft && <FlashcardEditor {...cardDraft} onSave={saveCard} onClose={() => setCardDraft(undefined)} />}
+    {featurePanel === 'study' && library && <Study cards={library.cards ?? []} notes={library.notes}
+      onGrade={card => commit(current => ({ ...current, cards: current.cards?.map(item => item.id === card.id ? card : item) }))}
+      onRemove={cardId => commit(current => ({ ...current, cards: current.cards?.filter(card => card.id !== cardId) }))}
+      onClose={() => setFeaturePanel(undefined)} />}
+    {featurePanel === 'trash' && library && <Trash entries={library.trash ?? []} onRestore={restoreNote}
+      onRemove={permanentlyDeleteNote} onClose={() => setFeaturePanel(undefined)} />}
+    {featurePanel === 'backup' && library && <BackupDialog library={library} onImport={importNotebook} onClose={() => setFeaturePanel(undefined)} />}
+    {noteSummary && <NoteSummary noteTitle={titleOf(noteSummary.note)} points={noteSummary.points} onAdd={addSummary} onClose={() => setNoteSummary(undefined)} />}
     {exportOpen && library && <Export notes={library.notes} subjects={subjects} current={note} onClose={() => setExportOpen(false)} />}
     {installHelp && <Modal title="Install Snapstack" onClose={() => setInstallHelp(false)}>
       <div className="modal-body install-help"><CircleHelp size={23} /><div><p>On iPhone or iPad, open Snapstack in Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</p>
@@ -539,6 +690,10 @@ export function App() {
     </Modal>}
   </div>
 }
+
+
+
+
 
 
 
