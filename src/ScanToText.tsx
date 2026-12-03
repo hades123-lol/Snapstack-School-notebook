@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from 'react'
-import { ImagePlus, ScanText } from 'lucide-react'
+import { ImagePlus, LoaderCircle } from 'lucide-react'
 import { recognizePhotos } from './recognize'
 import { Modal } from './ui'
 
@@ -10,6 +10,7 @@ export function ScanToText({ files, onInsert, onPictures, onClose }: {
   onClose: () => void
 }) {
   const [status, setStatus] = useState('Preparing text recognition…')
+  const [progressValue, setProgressValue] = useState<number>()
   const [failed, setFailed] = useState<File[]>([])
   const [message, setMessage] = useState('')
   const finish = useEffectEvent((texts: string[], unread: File[]) => {
@@ -24,7 +25,10 @@ export function ScanToText({ files, onInsert, onPictures, onClose }: {
     const controller = new AbortController()
     void recognizePhotos(files, {
       signal: controller.signal,
-      progress: (index, percent) => setStatus('Reading photo ' + (index + 1) + ' of ' + files.length + (percent === null ? '…' : ' · ' + percent + '%')),
+      progress: (index, percent) => {
+        setStatus('Reading photo ' + (index + 1) + ' of ' + files.length)
+        setProgressValue(percent === null ? undefined : (index * 100 + percent) / files.length)
+      },
     }).then(results => {
       if (!controller.signal.aborted) finish(
         results.filter(result => !result.unreadable).map(result => result.text),
@@ -45,7 +49,11 @@ export function ScanToText({ files, onInsert, onPictures, onClose }: {
         {failed.length > 1 && <ul className="unread-photos">{failed.map((file, index) => <li key={index}>{file.name}</li>)}</ul>}
       </> : <>
         <p className="help">Readable text will go straight into your note.</p>
-        <div className="loading-result" role="status"><ScanText size={22} />{status}</div>
+        <div className="scan-progress-heading">
+          <div className="loading-result" role="status"><LoaderCircle size={19} className="save-spinner" />{status}</div>
+          {progressValue !== undefined && <span>{Math.round(progressValue)}%</span>}
+        </div>
+        <progress className="scan-progress" aria-label="Text recognition progress" max={100} value={progressValue} />
       </>}
     </div>
     <footer className="modal-footer">
@@ -54,3 +62,4 @@ export function ScanToText({ files, onInsert, onPictures, onClose }: {
     </footer>
   </Modal>
 }
+
