@@ -501,3 +501,81 @@ body {
   .study-page-header .button { min-height: 38px; font-size: 13px; padding-inline: 8px; }
   .study-page-content .study-review-card { min-height: 170px; }
 }
+
+.welcome-screen {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 22px;
+}
+.welcome-card {
+  width: min(100%, 456px);
+  padding: clamp(24px, 6vw, 46px);
+  text-align: center;
+  border: 1px solid var(--glass-border);
+  border-radius: 28px;
+  background: linear-gradient(150deg, #ffffffd9, #f0f5ff9c);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: var(--glass-blur);
+  animation: welcome-in 280ms var(--motion-ease) both;
+}
+.welcome-logo {
+  display: block;
+  margin: 0 auto 16px;
+  border-radius: 17px;
+  box-shadow: 0 7px 18px #374ea02b;
+}
+.welcome-card h1 {
+  margin: 0;
+  font-size: clamp(2rem, 8vw, 2.65rem);
+  letter-spacing: -.055em;
+}
+.welcome-description {
+  margin: 10px 0 24px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.welcome-start { width: 100%; min-height: 46px; justify-content: center; }
+.welcome-storage {
+  margin: 13px 0 20px;
+  color: var(--muted);
+  font-size: .8125rem;
+  line-height: 1.45;
+}
+.info-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.info-links button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--violet-dark);
+  font-size: .8125rem;
+  font-weight: 600;
+}
+.info-links button:hover, .info-links button:focus-visible { background: #ffffffab; }
+.sidebar-footer .info-links { justify-content: space-between; gap: 0; }
+.sidebar-footer .info-links button { padding-inline: 3px; font-size: .75rem; }
+.sidebar-footer .info-links svg { display: none; }
+.info-body { display: grid; gap: 16px; color: var(--muted); line-height: 1.55; }
+.info-body section + section { padding-top: 14px; border-top: 1px solid var(--line); }
+.info-body h3 { margin: 0 0 4px; color: var(--ink); font-size: .95rem; }
+.info-body p { margin: 0; }
+.info-body a { display: inline-block; margin-top: 6px; color: var(--violet-dark); }
+@keyframes welcome-in {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-card { animation: none; }
+}

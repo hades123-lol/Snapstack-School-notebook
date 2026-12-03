@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Archive, BookOpen, BookOpenCheck, Check, ChevronDown, ChevronLeft, CircleHelp, CloudOff, Download, FileText, HardDrive, LibraryBig, LoaderCircle, Menu as MenuIcon, Pin, Plus, ScanLine, Search, Smartphone, Sparkles, Trash2, X } from 'lucide-react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Editor, Menu } from './Editor'
@@ -16,6 +16,7 @@ import { restoreBackup } from './backup'
 import { colors, excerpt, id, shortDate, textBlock, titleOf, type Block, type Flashcard, type Library, type Note, type ScanBlock, type Subject, type TextBlock, type TextStyle } from './model'
 import { openLibrary, pruneScans, readScan, retireScan, saveLibrary, saveScan } from './storage'
 import { asset, Modal, StartupIntro } from './ui'
+import { InfoDialog, InfoLinks, Welcome, type InfoPage } from './Onboarding'
 import { summarizeBlocks } from './summary'
 import type { TextResult } from './recognize'
 
@@ -30,7 +31,33 @@ function installIsStandalone() {
   return window.matchMedia('(display-mode: standalone)').matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
 }
 
+const startedKey = 'snapstack:started'
+
 export function App() {
+  const [introDone, setIntroDone] = useState(false)
+  const [started, setStarted] = useState(() => {
+    try { return localStorage.getItem(startedKey) === 'yes' }
+    catch { return false }
+  })
+  const [info, setInfo] = useState<InfoPage>()
+  const infoTrigger = useRef<HTMLButtonElement>(null)
+  const finishIntro = useCallback(() => setIntroDone(true), [])
+
+  function openInfo(page: InfoPage, trigger: HTMLButtonElement) {
+    infoTrigger.current = trigger
+    setInfo(page)
+  }
+
+  function closeInfo() {
+    setInfo(undefined)
+    requestAnimationFrame(() => infoTrigger.current?.focus())
+  }
+
+  function startNotebook() {
+    try { localStorage.setItem(startedKey, 'yes') }
+    catch { /* The notebook can still open when storage is unavailable. */ }
+    setStarted(true)
+  }
   const libraryRef = useRef<Library | null>(null)
   const storageAvailable = useRef(false)
   const pendingSave = useRef(0)
@@ -128,7 +155,7 @@ export function App() {
   useEffect(() => {
     function focusSearch(event: globalThis.KeyboardEvent) {
       if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey)
-        || event.shiftKey || event.altKey || drawer || document.querySelector('dialog[open]')) return
+        || event.shiftKey || event.altKey || !started || drawer || document.querySelector('dialog[open]')) return
       event.preventDefault()
       setView(current => current === 'study' ? 'all' : current)
       if (window.matchMedia(narrowScreen).matches) {
@@ -139,7 +166,7 @@ export function App() {
     }
     window.addEventListener('keydown', focusSearch)
     return () => window.removeEventListener('keydown', focusSearch)
-  }, [drawer])
+  }, [drawer, started])
 
   useEffect(() => {
     if (!scanConfirmation || scanTarget) return
@@ -544,8 +571,13 @@ export function App() {
   const note = viewNotes.find(item => item.id === selected) ?? (!mobileNote ? notes[0] : undefined)
   const saveLabel = { loading: 'Opening notebook…', saving: 'Saving…', saved: 'Saved on this device', temporary: 'Temporary session', error: 'Changes not saved' }[saveState]
 
+  if (!started) return <>
+    {introDone ? <Welcome onStart={startNotebook} onOpen={openInfo} /> : <StartupIntro onFinish={finishIntro} />}
+    {info && <InfoDialog page={info} onClose={closeInfo} />}
+  </>
+
   return <div className={'app-shell' + (mobileNote && note ? ' showing-note' : '')}>
-    <StartupIntro />
+    {!introDone && <StartupIntro onFinish={finishIntro} />}
     <div className={'drawer-backdrop' + (drawer ? ' backdrop-open' : '')} aria-hidden="true" onClick={closeNavigation} />
     <aside id="notebook-navigation" className={'sidebar' + (drawer ? ' drawer-open' : '')} aria-label="Notebook navigation"
       role={drawer ? 'dialog' : undefined} aria-modal={drawer || undefined} onKeyDown={handleNavigationKeys}>
@@ -569,6 +601,7 @@ export function App() {
         </div>)}</nav>
       </div>
       <div className="sidebar-footer">
+        <InfoLinks onOpen={openInfo} />
         <nav className="main-nav secondary-nav" aria-label="Notebook management">
           <button disabled={!library} onClick={() => setFeaturePanel('backup')}><Archive size={16} /> Backup</button>
           <button disabled={!library} onClick={() => setFeaturePanel('trash')}><Trash2 size={16} /> Recently deleted</button>
@@ -713,6 +746,7 @@ export function App() {
     {featurePanel === 'backup' && library && <BackupDialog library={library} onImport={importNotebook} onClose={() => setFeaturePanel(undefined)} />}
     {noteSummary && <NoteSummary noteTitle={titleOf(noteSummary.note)} points={noteSummary.points} onAdd={addSummary} onClose={() => setNoteSummary(undefined)} />}
     {exportOpen && library && <Export notes={library.notes} subjects={subjects} current={note} onClose={() => setExportOpen(false)} />}
+    {info && <InfoDialog page={info} onClose={closeInfo} />}
     {installHelp && <Modal title="Install Snapstack" onClose={() => setInstallHelp(false)}>
       <div className="modal-body install-help"><CircleHelp size={23} /><div><p>On iPhone or iPad, open Snapstack in Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</p>
         <p>On supported desktop and Android browsers, look for <strong>Install</strong> in the browser menu or address bar.</p>
