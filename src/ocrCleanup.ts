@@ -1,4 +1,4 @@
-import type { Line, Page, Word } from 'tesseract.js'
+import type { ScanLine as Line, ScanPage as Page, ScanWord as Word } from './scanGeometry'
 
 const token = (text: string) => text.match(/^([^\p{L}\p{N}]*)(\p{L}[\p{L}\p{M}\d]*)([^\p{L}\p{N}]*)$/u)
 const normalize = (text: string) => text.normalize('NFC').toLowerCase()

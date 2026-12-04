@@ -1,4 +1,4 @@
-import type { Line } from 'tesseract.js'
+import type { ScanLine as Line } from './scanGeometry'
 
 const center = (line: Line) => (line.bbox.y0 + line.bbox.y1) / 2
 

@@ -1,4 +1,4 @@
-import type { Line, Page } from 'tesseract.js'
+import type { ScanLine as Line, ScanPage as Page } from './scanGeometry'
 import type { TextStyle } from './model'
 import { readLines } from './ocrCleanup'
 import { detectTable } from './detectScanTable'

@@ -15,12 +15,10 @@ Notes and scans are files stored in the browser's private file system. Export im
 
 ## Advanced Scan
 
-Offline OCR runs in the browser. To enable the optional online scan on Vercel, configure
-`AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT` and `AZURE_DOCUMENT_INTELLIGENCE_KEY`
-as server-side environment variables for the Vercel project, then redeploy.
-Use an Azure AI Document Intelligence resource with access to the
-`prebuilt-layout` model. Keep the key out of the browser bundle and Git.
-The deployed `GET /api/advanced-scan` route returns `{"available":true}` when configured.
-Then open the scan review with a test photo, choose **Try Advanced Scan**, and confirm the upload.
-The review should display an **Advanced Scan result** without replacing the current draft.
-Azure processes the selected photo only after confirmation. Azure usage can count toward the resource quota.
+From scan review, choose **Download & scan** to download the optional PaddleOCR files.
+Then use **Try Advanced Scan** to read the photo again, either online or offline.
+Results appear beside the current text so you can check them before replacing it.
+
+The browser runs PaddleOCR.js and ONNX Runtime Web in a worker. Photos stay on-device.
+The build downloads pinned, checksum-verified model and runtime assets, which the PWA
+serves from its own origin and stores on demand for offline use.

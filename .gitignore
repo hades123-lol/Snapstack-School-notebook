@@ -8,3 +8,4 @@ public/ocr/
 .env.*
 !.env.example
 .vercel/
+public/paddle/

@@ -34,8 +34,17 @@ export default defineConfig({
       },
       workbox: {
         importScripts: ['share-target.js'],
-        globIgnores: ['**/share-target.js'],
+        globIgnores: [
+          '**/share-target.js', '**/paddle/**',
+          '**/assets/worker-entry-*.js', '**/assets/ort-wasm-*.wasm', '**/assets/dist-*.js',
+        ],
         globPatterns: ['**/*.{js,mjs,css,html,svg,png,woff,woff2,ttf,wasm,gz,webmanifest}'],
+        runtimeCaching: [{
+          urlPattern: ({ url, sameOrigin }) => sameOrigin &&
+            (url.pathname.includes('/paddle/v1/') || /\/assets\/dist-[\w-]+\.js$/.test(url.pathname)),
+          handler: 'CacheFirst',
+          options: { cacheName: 'snapstack-paddle-v1', matchOptions: { ignoreVary: true }, cacheableResponse: { statuses: [200] } },
+        }],
         maximumFileSizeToCacheInBytes: 7 * 1024 * 1024,
       },
     }),
