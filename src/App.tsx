@@ -791,14 +791,14 @@ export function App() {
         <section className="notes-panel" aria-label="Notes list">
           <header className="notes-heading">
             <h1>{section}</h1>
+            <Menu label="Notebook tools" trigger={<>Tools <ChevronDown size={14} /></>}>
+              <button type="button" disabled={!library} onClick={() => setTemplatesOpen(true)}><NotebookPen size={16} /> Templates</button>
+              <button type="button" disabled={!library} onClick={() => setFeaturePanel('packs')}><PackageOpen size={16} /> Study packs</button>
+            </Menu>
           </header>
           <div className="notes-create">
             <button className="button primary new-note-action" onClick={newNote} disabled={!library}><Plus size={17} /> New note</button>
-            <button className="button secondary" aria-label={scanDraft.draft ? 'Resume scan draft' : 'Scan to new note'} onClick={() => startScan('text')} disabled={!library || scanDraft.status === 'loading'}><ScanLine size={17} /> Scan</button>
-          </div>
-          <div className="notes-shortcuts">
-            <button type="button" className="button secondary" disabled={!library} onClick={() => setTemplatesOpen(true)}><NotebookPen size={16} /> Templates</button>
-            <button type="button" className="button secondary" disabled={!library} onClick={() => setFeaturePanel('packs')}><PackageOpen size={16} /> Study packs</button>
+            <button className="button secondary" aria-label={scanDraft.draft ? 'Resume scan draft' : 'Scan to new note'} onClick={() => startScan('text')} disabled={!library || scanDraft.status === 'loading'}><ScanLine size={17} /> {scanDraft.draft ? 'Resume scan' : 'Scan'}</button>
           </div>
           {sharedPhotos && !scanTarget && <section className="shared-photos-card" aria-label="Shared photos">
             <div><strong>{sharedPhotos.files.length} {sharedPhotos.files.length === 1 ? 'shared photo' : 'shared photos'}</strong>
@@ -821,7 +821,7 @@ export function App() {
             {query && <button className="icon-button search-clear" aria-label="Clear search" onClick={() => { setQuery(''); searchInput.current?.focus() }}><X size={15} /></button>}
           </div>
           <div className="notes-panel-heading">
-            <span>{notes.length} {notes.length === 1 ? 'note' : 'notes'}</span>
+            <span role="status">{library && `${notes.length} ${cleanQuery ? (notes.length === 1 ? 'result' : 'results') : (notes.length === 1 ? 'note' : 'notes')}`}</span>
             <label className="sort-field"><select aria-label="Sort notes" value={sort} onChange={event => setSort(event.target.value)}>
               <option value="recent">Most recent</option><option value="title">Title</option></select><ChevronDown size={13} /></label>
           </div>
@@ -844,8 +844,11 @@ export function App() {
                   <time className="card-date" dateTime={new Date(item.updatedAt).toISOString()}>{shortDate(item.updatedAt)}</time></span>
               </button>
             })}
-            {!notes.length && <div className="list-empty">{library ? (cleanQuery ? 'No matching notes.' : 'No notes here yet.') : 'Opening your notebook…'}
-              {cleanQuery && <button type="button" onClick={() => { setQuery(''); searchInput.current?.focus() }}>Clear search</button>}
+            {!notes.length && <div className="list-empty">
+              <strong>{library ? (cleanQuery ? 'No matching notes' : view === 'pinned' ? 'No pinned notes yet' : 'No notes here yet') : 'Opening your notebook…'}</strong>
+              {library && (cleanQuery
+                ? <p>Try a different title, tag, or keyword.</p>
+                : <p>{view === 'pinned' ? 'Pin a note from its editor to find it here.' : 'Create a note or scan a page to get started.'}</p>)}
             </div>}
           </div>
         </section>
