@@ -1,7 +1,8 @@
 import type { Line, Page } from 'tesseract.js'
 import type { TextStyle } from './model'
+import { readLines } from './ocrCleanup'
 
-export type ScanPart = { style: Extract<TextStyle, 'heading' | 'bullet' | 'text'>; text: string }
+export type ScanPart = { style: Extract<TextStyle, 'heading' | 'bullet' | 'text'>; text: string; checks?: string[] }
 
 const bullet = /^(?:[•●▪◦‣∙·»›]\s*|[-*]\s+)(.+)/u
 const numbered = /^\d{1,3}[.)]\s+\S/u
@@ -30,6 +31,7 @@ function splitWideLines(line: Line, typical: number) {
   groups.push(words.slice(start))
   return groups.map(group => ({
     ...line,
+    words: group,
     text: group.map(word => word.text).join(' '),
     bbox: { ...line.bbox, x0: group[0].bbox.x0, x1: group[group.length - 1].bbox.x1 },
   }))
@@ -94,18 +96,20 @@ function columnLines(paragraphs: Line[][], typical: number) {
   return groups
 }
 
-export function organizePage(page: Page): ScanPart[] {
+export function organizePage(page: Page, alternatives: Page[] = []): ScanPart[] {
   const paragraphs = page.blocks?.flatMap(block => block.paragraphs.map(paragraph => paragraph.lines)) ?? []
   const heights = paragraphs.flat()
     .filter(line => clean(line.text).length > 8 && lineHeight(line) > 0)
     .map(lineHeight).sort((a, b) => a - b)
   const typical = heights[Math.floor((heights.length - 1) / 2)]
   const parts: ScanPart[] = []
+  const readLine = readLines(page, alternatives)
   const groups = typical ? columnLines(paragraphs, typical) : paragraphs
   for (const paragraph of groups) {
     let current: ScanPart | undefined
     for (const [index, line] of paragraph.entries()) {
-      const text = clean(line.text)
+      const reading = readLine(line)
+      const text = clean(reading.text)
       if (!/[\p{L}\p{N}]/u.test(text)) continue
       const item = text.match(bullet)
       const letters = text.match(/\p{L}/gu)?.join('') ?? ''
@@ -113,17 +117,37 @@ export function organizePage(page: Page): ScanPart[] {
       const heading = index === 0 && text.length <= 95 && !/[.!?]$/u.test(text)
         && typical !== undefined && (lineHeight(line) > typical * 1.27 || (uppercase && lineHeight(line) >= typical * 0.94))
       if (item || heading || numbered.test(text) || !current || current.style === 'heading') {
-        current = { style: item ? 'bullet' : heading ? 'heading' : 'text', text: item ? item[1] : text }
+        current = { style: item ? 'bullet' : heading ? 'heading' : 'text', text: item ? item[1] : text, checks: reading.checks }
         parts.push(current)
       } else {
         current.text += ' ' + text
+        current.checks?.push(...reading.checks)
       }
     }
   }
-  return parts.length ? parts : plainTextParts(page.text)
+  return groupScanParts(paragraphs.length ? parts : page.confidence >= 55 ? plainTextParts(page.text) : [])
 }
 
 export function partsToText(parts: ScanPart[]): string {
   return parts.map(part => (part.style === 'bullet' ? '• ' : '') + part.text).join('\n')
 }
 
+
+export function groupScanParts(parts: ScanPart[]) {
+  const grouped: ScanPart[] = []
+  let body: ScanPart[] = []
+  function flush() {
+    if (!body.length) return
+    if (body.length === 1) grouped.push(body[0])
+    else grouped.push({ style: 'text', text: partsToText(body), checks: body.flatMap(part => part.checks ?? []) })
+    body = []
+  }
+  for (const part of parts) {
+    if (part.style === 'heading') {
+      flush()
+      grouped.push(part)
+    } else body.push(part)
+  }
+  flush()
+  return grouped
+}

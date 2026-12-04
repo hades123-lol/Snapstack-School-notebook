@@ -35,7 +35,7 @@ export function ScanToText({ files, lecture = false, newNote = false, autoAdd = 
       },
     }).then(results => {
       if (controller.signal.aborted) return
-      if (autoAdd && results.length && results.every(result => !result.unreadable)) addReadText(results)
+      if (autoAdd && results.length && results.every(result => !result.unreadable && result.parts.every(part => !part.checks?.length))) addReadText(results)
       else checkpoint(results)
     }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
     return () => controller.abort()

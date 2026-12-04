@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, Crop, ImagePlus, ScanLine, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
-import { partsToText, type ScanPart } from './scanLayout'
+import { groupScanParts, partsToText, type ScanPart } from './scanLayout'
 import { recognizePhotos, type TextResult } from './recognize'
 import { Scanner } from './Scanner'
 import type { ReviewDraft } from './scanDraft'
@@ -72,7 +72,7 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
     onChange(nextPhotos, { parts: text, index })
   }
   const pages = drafts.flatMap((draft, position) => {
-    const parts = draft.flatMap(block => block.text.trim() ? [{ ...block, text: block.text.trim() }] : [])
+    const parts = groupScanParts(draft.flatMap(block => block.text.trim() ? [{ ...block, text: block.text.trim() }] : []))
     if (!parts.length) return []
     if (lecture) parts.unshift({ style: 'heading', text: 'Slide ' + (position + 1) })
     return [{ text: partsToText(parts), parts, unreadable: false }]
@@ -132,8 +132,9 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
               </select>
               <button className="icon-button" aria-label={'Remove text ' + (partIndex + 1)} onClick={() => update(draft.filter((_, i) => i !== partIndex))}><X size={15} /></button>
             </div>
-            <textarea aria-label={'Scan text ' + (partIndex + 1)} rows={2} value={part.text}
-              onChange={event => update(draft.map((item, i) => i === partIndex ? { ...item, text: event.target.value } : item))} />
+            {!!part.checks?.length && <p className="ocr-check">Check against the photo <strong>{[...new Set(part.checks)].join(', ')}</strong></p>}
+            <textarea aria-label={'Scan text ' + (partIndex + 1)} rows={Math.min(8, Math.max(2, part.text.split('\n').length + 1))} value={part.text}
+              onChange={event => update(draft.map((item, i) => i === partIndex ? { ...item, text: event.target.value, checks: item.checks?.filter(word => event.target.value.includes(word)) } : item))} />
           </div>)}
           <button className="button secondary" onClick={() => update([...draft, { style: 'text', text: '' }])}><Plus size={15} /> Add text</button>
         </div>

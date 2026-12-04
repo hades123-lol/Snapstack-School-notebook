@@ -2,6 +2,7 @@ import type { Page } from 'tesseract.js'
 import { drawRotated, loadImage } from './image'
 import { flattenLighting, sampleLighting } from './scanLighting'
 import { organizePage, partsToText, type ScanPart } from './scanLayout'
+import { pageWords } from './ocrCleanup'
 import { asset } from './ui'
 
 export type TextResult = { text: string; parts: ScanPart[]; unreadable: boolean }
@@ -34,7 +35,7 @@ function enhanceContrast(surface: HTMLCanvasElement, context: CanvasRenderingCon
 const wordCount = (page: Page) => page.text.match(/[\p{L}\p{N}]{2,}/gu)?.length ?? 0
 
 function quality(page: Page) {
-  const words = page.blocks?.flatMap(block => block.paragraphs.flatMap(paragraph => paragraph.lines.flatMap(line => line.words))) ?? []
+  const words = pageWords(page)
   const reliable = words.filter(word => word.confidence >= 65 && /[\p{L}\p{N}]{2,}/u.test(word.text)).length
   const total = wordCount(page)
   return total ? .8 * page.confidence + 13 * Math.log2(1 + reliable) : 0
@@ -96,11 +97,13 @@ export async function recognizePhotos(files: Blob[], options: {
       const input = drawRotated(image, 0, 2900, 1600)
       const lighting = sampleLighting(input.surface)
       let page = await read(input.surface, PSM.AUTO)
-      if (thorough || lighting.dark || lighting.uneven || page.confidence < 88 || wordCount(page) < 4) {
+      const readings = [page]
+      if (thorough || pageWords(page).some(word => word.confidence < 68) || lighting.dark || lighting.uneven || page.confidence < 88 || wordCount(page) < 4) {
         pass = 1
         progress(index, 55)
         flattenLighting(input, lighting)
         const flattened = await read(input.surface, PSM.AUTO)
+        readings.push(flattened)
         if (quality(flattened) > quality(page) + 1) page = flattened
       }
       if (thorough || page.confidence < 80 || wordCount(page) < 4) {
@@ -109,9 +112,10 @@ export async function recognizePhotos(files: Blob[], options: {
         const contrast = drawRotated(image, 0, 2900, 1600)
         enhanceContrast(contrast.surface, contrast.context)
         const sparse = await read(contrast.surface, PSM.SPARSE_TEXT)
+        readings.push(sparse)
         if (quality(sparse) > quality(page) + 3) page = sparse
       }
-      const parts = organizePage(page)
+      const parts = organizePage(page, readings.filter(reading => reading !== page))
       results.push({ text: partsToText(parts), parts, unreadable: !parts.length })
       progress(index, 100)
       index++

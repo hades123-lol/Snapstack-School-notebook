@@ -33,7 +33,7 @@ export function InfoDialog({ page, onClose }: { page: InfoPage; onClose: () => v
         </section>
         <section>
           <h3>Turn a photo into text</h3>
-          <p>Choose <strong>Scan to text</strong> and take a photo or pick an image. Crop it around the text or choose <strong>Use original</strong>. Check and edit the text before adding it to your note. Choose <strong>Save draft &amp; exit</strong> to continue from <strong>Resume scan</strong> later. Use <strong>Crop or rotate</strong>, <strong>Retake photo</strong>, or <strong>Enhanced scan</strong> to try a different reading of a slide. For a batch, choose <strong>Scan an entire lecture</strong> in the scan menu. On supported Android browsers, install Snapstack and choose it from the Gallery or Files share menu to open a photo directly. Use <strong>Add photo</strong> to keep an image in the note.</p>
+          <p>Choose <strong>Scan to text</strong> and take a photo or pick an image. Crop it around the text or choose <strong>Use original</strong>. Check and edit the text before adding it to your note. Snapstack flags uncertain words so you can compare them with the photo. Choose <strong>Save draft &amp; exit</strong> to continue from <strong>Resume scan</strong> later. Use <strong>Crop or rotate</strong>, <strong>Retake photo</strong>, or <strong>Enhanced scan</strong> to try a different reading of a slide. For a batch, choose <strong>Scan an entire lecture</strong> in the scan menu. On supported Android browsers, install Snapstack and choose it from the Gallery or Files share menu to open a photo directly. Use <strong>Add photo</strong> to keep an image in the note.</p>
         </section>
         <section>
           <h3>Review for class</h3>

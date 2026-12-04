@@ -726,3 +726,6 @@ body {
 .pack-notes small { display: block; color: var(--muted); }
 .pack-count { margin: 0; font-size: .875rem; font-weight: 650; color: var(--violet-dark); }
 .study-tabs .button[aria-pressed="true"] { background: var(--soft); color: var(--violet-dark); }
+
+.ocr-check { margin: 0 0 4px; padding: 6px 8px; border-radius: 6px; background: #fff2cc; color: #604814; font-size: .8125rem; overflow-wrap: anywhere; }
+.ocr-check strong { display: block; }

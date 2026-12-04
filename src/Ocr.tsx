@@ -4,7 +4,7 @@ import { readScan } from './storage'
 import { Modal } from './ui'
 import { ScanSource } from './ScanReview'
 import { recognizePhotos, type TextResult } from './recognize'
-import { plainTextParts, type ScanPart } from './scanLayout'
+import { groupScanParts, plainTextParts, type ScanPart } from './scanLayout'
 import type { ScanBlock } from './model'
 
 export function Ocr({ scan, onClose, onInsert }: { scan: ScanBlock; onClose: () => void; onInsert: (parts: ScanPart[]) => void }) {
@@ -45,6 +45,9 @@ export function Ocr({ scan, onClose, onInsert }: { scan: ScanBlock; onClose: () 
           <textarea aria-label="Recognized text" className="ocr-result" value={result}
             placeholder="No text found. You can type here or try another scan." onChange={event => setResult(event.target.value)} />
         </div>}
+      {!!original?.parts.some(part => part.checks?.length) && <p className="ocr-check">Check against the photo <strong>
+        {[...new Set(original.parts.flatMap(part => part.checks ?? []))].join(', ')}
+      </strong></p>}
       {clipboardError && <p className="error-message" role="status">Clipboard unavailable. You can select the text to copy it or add it to your note.</p>}
     </div>
     <footer className="modal-footer">
@@ -54,7 +57,7 @@ export function Ocr({ scan, onClose, onInsert }: { scan: ScanBlock; onClose: () 
         catch { setClipboardError(true) }
       }}><Clipboard size={15} />{copied ? 'Copied' : 'Copy text'}</button>
       <button className="button primary" disabled={!result?.trim()} onClick={() => {
-        if (result?.trim()) onInsert(result === original?.text ? original.parts : plainTextParts(result))
+        if (result?.trim()) onInsert(result === original?.text ? original.parts : groupScanParts(plainTextParts(result)))
       }}>
         <FileText size={15} /> Add to note
       </button>
