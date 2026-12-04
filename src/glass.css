@@ -733,7 +733,60 @@ body {
 .type-table textarea { font-family: monospace; tab-size: 4; }
 .table-edit-label { font-size: .75rem; color: var(--muted); }
 
-.advanced-scan-panel { display: grid; justify-items: start; gap: 7px; margin-top: 12px; min-width: 0; }
-.advanced-scan-panel > .help { font-size: .81rem; }
-.advanced-scan-panel .button-row { align-items: stretch; }
-.advanced-scan-panel .button { white-space: normal; }
+.scan-review-body { gap: 16px; }
+.scan-review-body .review-columns { gap: 18px; }
+.scan-review-body h3 { margin: 0; font-size: .9375rem; }
+.scan-review-body .review-image-tools { display: grid; gap: 8px; }
+.scan-review-body .review-source { background: #f6f9ff; border-radius: 12px; }
+.scan-review-body .review-part { padding: 9px; border: 1px solid var(--line); background: #f6f9ff; border-radius: 10px; }
+.scan-photo-tools { min-width: 0; }
+.scan-photo-tools summary {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  min-height: 44px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px;
+  cursor: pointer; color: var(--violet-dark); background: #f8faff; font-size: .875rem; font-weight: 650;
+}
+.scan-photo-tools summary::-webkit-details-marker { display: none; }
+.scan-photo-tools[open] summary svg { transform: rotate(180deg); }
+.advanced-scan-panel {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  min-width: 0; padding: 13px; border: 1px solid #d9e0f8; border-radius: 14px;
+  background: linear-gradient(140deg, #f4f1ff, #edf5ff);
+}
+.advanced-scan-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: #e6e2fc; color: var(--violet-dark); }
+.advanced-scan-copy .help { margin: 3px 0 0; font-size: .8125rem; }
+.advanced-scan-panel .button { min-height: 44px; white-space: normal; }
+.advanced-scan-panel:has(.advanced-scan-running) .advanced-scan-start { display: none; }
+.advanced-scan-running {
+  grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center; gap: 10px; padding: 9px 0 0; border-top: 1px solid #d9e0f8;
+}
+.advanced-scan-progress { display: grid; gap: 7px; min-width: 0; }
+.advanced-scan-progress-label {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px;
+  color: var(--violet-dark); font-size: .8125rem; font-weight: 650;
+}
+.advanced-scan-progress progress, .advanced-scan-active {
+  width: 100%; height: 7px; overflow: hidden; border-radius: 8px; border: 0;
+  background: #dfe5f8; color: var(--violet); accent-color: var(--violet);
+}
+.advanced-scan-progress progress::-webkit-progress-bar { background: #dfe5f8; border-radius: 8px; }
+.advanced-scan-progress progress::-webkit-progress-value { background: var(--violet); border-radius: 8px; transition: width .25s ease; }
+.advanced-scan-progress progress::-moz-progress-bar { background: var(--violet); border-radius: 8px; }
+.advanced-scan-active span { display: block; width: 34%; height: 100%; border-radius: 8px; background: var(--violet); animation: scan-progress-sweep 1.5s ease-in-out infinite alternate; }
+@keyframes scan-progress-sweep { to { transform: translateX(194%); } }
+.advanced-scan-message { grid-column: 1 / -1; margin: 0; }
+.scan-candidate { scroll-margin-top: 68px; background: #f2f5ff; border-radius: 14px; padding: 13px; }
+.scan-candidate-preview { min-width: 0; display: grid; gap: 8px; max-height: min(30dvh, 260px); overflow: auto; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 9px; font-size: .875rem; }
+.scan-candidate .button-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.scan-candidate .button { white-space: normal; min-height: 44px; }
+@media (max-width: 600px) {
+  .scan-review-body { padding-top: 12px; }
+  .scan-review-body .review-source img { max-height: min(18dvh, 150px); }
+  .advanced-scan-panel { grid-template-columns: auto minmax(0, 1fr); }
+  .advanced-scan-start { grid-column: 1 / -1; }
+  .scan-review-footer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scan-review-footer .button { min-height: 44px; white-space: normal; padding-inline: 7px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .advanced-scan-active span { animation: none; }
+}

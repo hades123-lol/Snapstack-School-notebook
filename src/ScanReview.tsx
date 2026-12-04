@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, Crop, ImagePlus, ScanLine, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
+import { Camera, Crop, ImagePlus, ScanLine, ChevronDown, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
 import { groupScanParts, partsToText, type ScanPart } from './scanLayout'
 import { recognizePhotos, type TextResult } from './recognize'
 import { Scanner } from './Scanner'
 import type { ReviewDraft } from './scanDraft'
 import { ScanTable } from './ScanTable'
-import { advancedScanReady, readAdvancedScan } from './advancedScan'
+import { advancedScanReady, readAdvancedScan, type AdvancedScanProgress } from './advancedScan'
 import { Modal } from './ui'
 
 export function ScanSource({ photo, name }: { photo?: Blob; name: string }) {
@@ -25,6 +25,21 @@ export function ScanSource({ photo, name }: { photo?: Blob; name: string }) {
   </figure>
 }
 
+function ScanProgress({ progress }: { progress: AdvancedScanProgress }) {
+  const label = progress.phase === 'download' ? 'Downloading files…' :
+    progress.phase === 'prepare' ? 'Checking scanner files…' :
+      progress.phase === 'setup' ? 'Starting the scanner…' : 'Reading text on this device…'
+  return <div className="advanced-scan-progress">
+    <div className="advanced-scan-progress-label" role="status">
+      <span>{label}</span>
+      {progress.phase === 'download' && <span>{progress.completed} of {progress.total} ready</span>}
+    </div>
+    {progress.phase === 'download' ?
+      <progress aria-label="Scanner files downloaded" max={progress.total} value={progress.completed} /> :
+      <div className="advanced-scan-active" aria-hidden="true"><span /></div>}
+  </div>
+}
+
 export function ScanReview({ files, lecture = false, newNote = false, initial, onChange, onAdd, onClose }: {
   files: File[]; lecture?: boolean; newNote?: boolean; initial: ReviewDraft; onChange: (files: File[], text: ReviewDraft) => void; onAdd: (pages: TextResult[]) => void; onClose: () => void
 }) {
@@ -35,16 +50,22 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
   const [candidate, setCandidate] = useState<{ photo: File; parts: ScanPart[]; advanced?: boolean }>()
   const [status, setStatus] = useState('')
   const [reading, setReading] = useState(false)
-  const [readingAdvanced, setReadingAdvanced] = useState(false)
+  const [progress, setProgress] = useState<AdvancedScanProgress>()
+  const [advancedMessage, setAdvancedMessage] = useState('')
   const [connection, setConnection] = useState(navigator.onLine)
   const [downloaded, setDownloaded] = useState(false)
   const job = useRef<AbortController>(null)
   const camera = useRef<HTMLInputElement>(null)
   const gallery = useRef<HTMLInputElement>(null)
+  const result = useRef<HTMLElement>(null)
+  const advancedButton = useRef<HTMLButtonElement>(null)
   const draft = drafts[index]
   const photo = photos[index]
 
   useEffect(() => () => job.current?.abort(), [])
+  useEffect(() => {
+    if (candidate) result.current?.focus()
+  }, [candidate])
 
   useEffect(() => {
     const sync = () => setConnection(navigator.onLine)
@@ -66,22 +87,27 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
     const controller = new AbortController()
     job.current = controller
     setReading(true)
-    setReadingAdvanced(true)
+    setProgress({ phase: 'prepare' })
+    setAdvancedMessage('')
     setStatus('')
     try {
-      const parts = await readAdvancedScan(photo, controller.signal, setStatus)
+      const parts = await readAdvancedScan(photo, controller.signal, state => {
+        setProgress(state)
+        setDownloaded(state.phase !== 'download')
+      })
       if (controller.signal.aborted) return
-      setDownloaded(true)
       if (parts.length) setCandidate({ photo, parts, advanced: true })
-      else setStatus('Advanced Scan found no readable text. Your current text is still here.')
+      else setAdvancedMessage('No readable text found. Try cropping closer to the text.')
     } catch (error) {
-      if (!controller.signal.aborted) setStatus(error instanceof Error && error.name === 'TimeoutError'
-        ? 'Advanced Scan took too long. You can keep the current text.'
-        : 'Advanced Scan could not finish. You can try again or keep the current text.')
+      if (!controller.signal.aborted) setAdvancedMessage(!navigator.onLine
+        ? 'If the download was interrupted, reconnect and try again.'
+        : error instanceof Error && error.name === 'TimeoutError'
+          ? 'Advanced Scan took too long. Tap the button to try again.'
+          : 'Advanced Scan could not finish. Tap the button to try again.')
     } finally {
       if (!controller.signal.aborted) {
         setReading(false)
-        setReadingAdvanced(false)
+        setProgress(undefined)
       }
     }
   }
@@ -92,6 +118,7 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
     setReading(true)
     setCandidate(undefined)
     setStatus('')
+    setAdvancedMessage('')
     try {
       const [result] = await recognizePhotos([source], { signal: controller.signal, thorough, forceTable, progress: () => {} })
       if (controller.signal.aborted) return
@@ -111,6 +138,7 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
   function changeSlide(next: number) {
     setIndex(next)
     setStatus('')
+    setAdvancedMessage('')
     onChange(photos, { parts: drafts, index: next })
   }
   function update(parts: ScanPart[], replacement?: File) {
@@ -131,36 +159,65 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
     onPage={(blob, name) => rerun(new File([blob], name + '.jpg', { type: blob.type }))} />
 
   return <Modal title={lecture ? "Review lecture text" : "Review scan"} onClose={onClose} wide>
-    <div className="modal-body feature-fields">
-      <p className="help">Check the text against the photo. You can fix words before saving.</p>
+    <div className="modal-body feature-fields scan-review-body">
       {files.length > 1 && <div className="review-navigation">
         <button className="icon-button bordered" aria-label="Previous photo" disabled={reading || !!candidate || index === 0} onClick={() => changeSlide(index - 1)}><ChevronLeft size={18} /></button>
         <span>{lecture ? "Slide" : "Photo"} {index + 1} of {files.length}</span>
         <button className="icon-button bordered" aria-label="Next photo" disabled={reading || !!candidate || index === files.length - 1} onClick={() => changeSlide(index + 1)}><ChevronRight size={18} /></button>
       </div>}
+      <section className="advanced-scan-panel" aria-label="Advanced Scan">
+        <div className="advanced-scan-icon"><ScanLine size={21} aria-hidden="true" /></div>
+        <div className="advanced-scan-copy">
+          <h3>Advanced Scan</h3>
+          <p className="help">{downloaded ? 'Advanced Scan is ready offline.' :
+            connection ? 'One-time download of about 58 MB. Photos stay on your device.' :
+              'Connect to Wi-Fi or mobile data for the first download.'}</p>
+        </div>
+        <button ref={advancedButton} type="button" className="button secondary advanced-scan-start"
+          disabled={reading || !!candidate || (!downloaded && !connection)}
+          onClick={() => void runAdvanced()}>{downloaded ? 'Try Advanced Scan' : 'Download & scan'}</button>
+        {progress && <div className="advanced-scan-running">
+          <ScanProgress progress={progress} />
+          <button type="button" className="button secondary" onClick={() => {
+            job.current?.abort()
+            setProgress(undefined)
+            setReading(false)
+            setAdvancedMessage('Scan canceled. Your edits are still here.')
+            requestAnimationFrame(() => advancedButton.current?.focus({ preventScroll: true }))
+          }}>Cancel scan</button>
+        </div>}
+        {advancedMessage && <p className="help advanced-scan-message" role="status">{advancedMessage}</p>}
+      </section>
+      {candidate && <section className="scan-candidate" aria-label="Newly scanned text" tabIndex={-1} ref={result}>
+        <h3>{candidate.advanced ? 'Advanced Scan result' : 'Newly scanned text'}</h3>
+        <p className="help">Review this result before replacing the current text below.</p>
+        <div className="scan-candidate-preview" tabIndex={0} role="region" aria-label="New scan preview">
+          {candidate.parts.map((part, i) => part.style === 'table' ? <ScanTable key={i} text={part.text} /> :
+            <p key={i}>{partsToText([part])}</p>)}
+        </div>
+        <div className="button-row">
+          <button className="button secondary" onClick={() => setCandidate(undefined)}>Keep current text</button>
+          <button className="button primary" onClick={() => {
+            update(candidate.parts, candidate.photo)
+            setCandidate(undefined)
+            setStatus('Text replaced for this photo.')
+          }}>Use new text</button>
+        </div>
+      </section>}
       <div className="review-columns">
         <div className="review-image-tools">
+          <h3>Source photo</h3>
           <ScanSource photo={photo} name={photo.name} />
-          <div className="scan-corrections">
-            <button className="button secondary" disabled={reading || !!candidate} onClick={() => setAdjust([photo])}><Crop size={16} /> Crop or rotate</button>
-            <button className="button secondary" disabled={reading || !!candidate} onClick={() => camera.current?.click()}><Camera size={16} /> Retake photo</button>
-            <button className="button secondary" disabled={reading || !!candidate} onClick={() => gallery.current?.click()}><ImagePlus size={16} /> Replace photo</button>
-            <button className="button secondary" disabled={reading || !!candidate} onClick={() => void rerun(photo, true)}><ScanLine size={16} /> Enhanced scan</button>
-            <button className="button secondary" disabled={reading || !!candidate} onClick={() => void rerun(photo, true, true)}>Read as table</button>
-          </div>
-          <div className="advanced-scan-panel">
-            <button type="button" className="button secondary" disabled={reading || !!candidate || (!downloaded && !connection)}
-              onClick={() => void runAdvanced()}>{downloaded ? 'Try Advanced Scan' : 'Download & scan'}</button>
-            <p className="help">{downloaded ? 'Advanced Scan is ready offline.' :
-              !connection ? 'Connect to Wi-Fi or mobile data for the first download.' :
-              'First download is about 58 MB. Your photo stays on this device.'}</p>
-            {readingAdvanced && <button type="button" className="button secondary" onClick={() => {
-              job.current?.abort()
-              setReadingAdvanced(false)
-              setReading(false)
-              setStatus('Advanced Scan canceled. Your current text is still here.')
-            }}>Cancel Advanced Scan</button>}
-          </div>
+          <details className="scan-photo-tools">
+            <summary>Photo & scan tools <ChevronDown size={16} aria-hidden="true" /></summary>
+            <div className="scan-corrections">
+              <button className="button secondary" disabled={reading || !!candidate} onClick={() => setAdjust([photo])}><Crop size={16} /> Crop or rotate</button>
+              <button className="button secondary" disabled={reading || !!candidate} onClick={() => camera.current?.click()}><Camera size={16} /> Retake photo</button>
+              <button className="button secondary" disabled={reading || !!candidate} onClick={() => gallery.current?.click()}><ImagePlus size={16} /> Replace photo</button>
+              <button className="button secondary" disabled={reading || !!candidate} onClick={() => void rerun(photo, true)}><ScanLine size={16} /> Enhanced scan</button>
+              <button className="button secondary" disabled={reading || !!candidate} onClick={() => void rerun(photo, true, true)}>Read as table</button>
+            </div>
+          </details>
           <input ref={camera} type="file" accept="image/*" capture="environment" aria-label="Retake this slide" hidden onChange={event => {
             const file = event.currentTarget.files?.[0]
             event.currentTarget.value = ''
@@ -173,20 +230,9 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
           }} />
         </div>
         <div className="review-fields">
-          {(reading || status) && <p className="help" role="status">{readingAdvanced ? status || 'Preparing Advanced Scan…' : reading ? 'Reading this photo…' : status}</p>}
-          {candidate && <section className="scan-candidate" aria-label="Newly scanned text">
-            <strong>{candidate.advanced ? 'Advanced Scan result' : 'Newly scanned text'}</strong>
-            {candidate.parts.map((part, i) => part.style === 'table' ? <ScanTable key={i} text={part.text} /> :
-              <p key={i}>{partsToText([part])}</p>)}
-            <div className="button-row">
-              <button className="button secondary" onClick={() => setCandidate(undefined)}>Keep current text</button>
-              <button className="button primary" onClick={() => {
-                update(candidate.parts, candidate.photo)
-                setCandidate(undefined)
-                setStatus('Text replaced for this photo.')
-              }}>Use new text</button>
-            </div>
-          </section>}
+          <h3>Current text</h3>
+          <p className="help">Check the text against the photo and edit it before saving.</p>
+          {((reading && !progress) || status) && <p className="help" role="status">{reading ? 'Reading this photo…' : status}</p>}
           {!draft.length && <p className="help">No readable text. You can type it in using Add text.</p>}
           {draft.map((part, partIndex) => <div className="review-part" key={partIndex}>
             <div className="review-part-tools">
@@ -205,7 +251,7 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
         </div>
       </div>
     </div>
-    <footer className="modal-footer">
+    <footer className="modal-footer scan-review-footer">
       <button className="button secondary" onClick={onClose}>Save draft &amp; exit</button>
       <button className="button primary" disabled={reading || !!candidate || !pages.length} onClick={() => onAdd(pages)}>{newNote ? 'Save as new note' : 'Add text to note'}</button>
     </footer>

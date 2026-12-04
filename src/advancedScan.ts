@@ -10,20 +10,25 @@ const assets = [
 ]
 const cacheName = 'snapstack-paddle-v1'
 
+export type AdvancedScanProgress =
+  | { phase: 'download'; completed: number; total: number }
+  | { phase: 'prepare' | 'setup' | 'read' }
+
 export async function advancedScanReady() {
   const cache = await caches.open(cacheName)
   const cached = await Promise.all(assets.map(name => cache.match(new URL(name, modelPath), { ignoreVary: true })))
   return cached.every(Boolean)
 }
 
-async function prepare(signal: AbortSignal, progress: (message: string) => void) {
+async function prepare(signal: AbortSignal, progress: (state: AdvancedScanProgress) => void) {
   const cache = await caches.open(cacheName)
-  for (const [index, name] of assets.entries()) {
+  const urls = assets.map(name => new URL(name, modelPath))
+  const matches = await Promise.all(urls.map(url => cache.match(url, { ignoreVary: true })))
+  const missing = urls.filter((_, index) => !matches[index])
+  for (const [index, url] of missing.entries()) {
     signal.throwIfAborted()
-    const url = new URL(name, modelPath)
-    if (await cache.match(url, { ignoreVary: true })) continue
     if (!navigator.onLine) throw new Error('Connect to Wi-Fi or mobile data to download the Advanced Scan files.')
-    progress('Downloading scanner files · ' + (index + 1) + ' of ' + assets.length)
+    progress({ phase: 'download', completed: assets.length - missing.length + index, total: assets.length })
     const response = await fetch(url, { signal })
     if (!response.ok) throw new Error('Could not download the scanner. Try again with a stable connection.')
     await cache.put(url, response)
@@ -46,11 +51,11 @@ function organizeItems(items: OcrResultItem[]) {
   })
 }
 
-export async function readAdvancedScan(photo: File, outerSignal: AbortSignal, progress: (message: string) => void): Promise<ScanPart[]> {
+export async function readAdvancedScan(photo: File, outerSignal: AbortSignal, progress: (state: AdvancedScanProgress) => void): Promise<ScanPart[]> {
+  await prepare(AbortSignal.any([outerSignal, AbortSignal.timeout(300_000)]), progress)
   const signal = AbortSignal.any([outerSignal, AbortSignal.timeout(120_000)])
-  await prepare(signal, progress)
   signal.throwIfAborted()
-  progress('Starting the scanner on this device…')
+  progress({ phase: 'setup' })
   const { PaddleOCR } = await import('@paddleocr/paddleocr-js')
   signal.throwIfAborted()
   let worker: Worker | undefined
@@ -74,7 +79,7 @@ export async function readAdvancedScan(photo: File, outerSignal: AbortSignal, pr
       textDetLimitType: 'max',
       textRecognitionBatchSize: 4,
     }), stopped])
-    progress('Reading this photo on your device…')
+    progress({ phase: 'read' })
     const [result] = await Promise.race([ocr.predict(photo), stopped])
     return organizeItems(result?.items ?? [])
   } finally {
