@@ -3,3 +3,8 @@ dist/
 *.tsbuildinfo
 
 public/ocr/
+
+.env
+.env.*
+!.env.example
+.vercel/

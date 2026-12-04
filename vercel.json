@@ -1,3 +1,6 @@
 {
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "functions": {
+    "api/advanced-scan.ts": { "maxDuration": 50 }
+  }
 }

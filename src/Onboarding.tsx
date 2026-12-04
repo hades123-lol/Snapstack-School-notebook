@@ -33,7 +33,7 @@ export function InfoDialog({ page, onClose }: { page: InfoPage; onClose: () => v
         </section>
         <section>
           <h3>Turn a photo into text</h3>
-          <p>Choose <strong>Scan to text</strong> and take a photo or pick an image. Crop it around the text or choose <strong>Use original</strong>. Check and edit the text before adding it to your note. Snapstack flags uncertain words so you can compare them with the photo. Choose <strong>Save draft &amp; exit</strong> to continue from <strong>Resume scan</strong> later. Use <strong>Crop or rotate</strong>, <strong>Retake photo</strong>, or <strong>Enhanced scan</strong> to try a different reading of a slide. For a batch, choose <strong>Scan an entire lecture</strong> in the scan menu. On supported Android browsers, install Snapstack and choose it from the Gallery or Files share menu to open a photo directly. Use <strong>Add photo</strong> to keep an image in the note.</p>
+          <p>Choose <strong>Scan to text</strong> and take a photo or pick an image. Crop it around the text or choose <strong>Use original</strong>. Check and edit the text before adding it to your note. Snapstack flags uncertain words so you can compare them with the photo. If available, choose Try Advanced Scan to read a photo online over Wi-Fi or mobile data. Choose <strong>Save draft &amp; exit</strong> to continue from <strong>Resume scan</strong> later. Use <strong>Crop or rotate</strong>, <strong>Retake photo</strong>, or <strong>Enhanced scan</strong> to try a different reading of a slide. For a batch, choose <strong>Scan an entire lecture</strong> in the scan menu. On supported Android browsers, install Snapstack and choose it from the Gallery or Files share menu to open a photo directly. Use <strong>Add photo</strong> to keep an image in the note.</p>
         </section>
         <section>
           <h3>Review for class</h3>
@@ -54,7 +54,7 @@ export function InfoDialog({ page, onClose }: { page: InfoPage; onClose: () => v
       </> : <>
         <section>
           <h3>What stays on this device</h3>
-          <p>Snapstack stores your notes, subjects, attached photos, scan drafts, and flashcards in this browser on this device. It has no accounts or cloud sync. Scanning text, summarizing notes, and generating flashcards happen on your device.</p>
+          <p>Snapstack stores your notes, subjects, attached photos, scan drafts, and flashcards in this browser on this device. It has no accounts or cloud sync. Offline scanning, summaries, and flashcards run on your device. If you choose Advanced Scan and confirm the upload, Snapstack sends only the selected photo through Vercel to Microsoft Azure for text and layout recognition.</p>
         </section>
         <section>
           <h3>Camera and files</h3>
@@ -62,7 +62,7 @@ export function InfoDialog({ page, onClose }: { page: InfoPage; onClose: () => v
         </section>
         <section>
           <h3>Website hosting</h3>
-          <p>When you open or update Snapstack online, the site host, Vercel, may receive technical information such as your IP address. Your notebook contents aren’t sent to Vercel by Snapstack.</p>
+          <p>When you open or update Snapstack online, the site host, Vercel, may receive technical information such as your IP address. Advanced Scan sends the photo you confirm. The rest of your notebook stays on this device.</p>
           <a href="https://vercel.com/legal/privacy-notice" target="_blank" rel="noreferrer">Read Vercel’s privacy notice</a>
         </section>
         <section>

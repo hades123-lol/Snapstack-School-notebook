@@ -732,3 +732,8 @@ body {
 .type-table { display: grid; gap: 6px; }
 .type-table textarea { font-family: monospace; tab-size: 4; }
 .table-edit-label { font-size: .75rem; color: var(--muted); }
+
+.advanced-scan-panel { display: grid; justify-items: start; gap: 7px; margin-top: 12px; min-width: 0; }
+.advanced-scan-panel > .help { font-size: .81rem; }
+.advanced-scan-panel .button-row { align-items: stretch; }
+.advanced-scan-panel .button { white-space: normal; }

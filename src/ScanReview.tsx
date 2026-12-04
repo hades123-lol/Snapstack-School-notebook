@@ -5,6 +5,7 @@ import { recognizePhotos, type TextResult } from './recognize'
 import { Scanner } from './Scanner'
 import type { ReviewDraft } from './scanDraft'
 import { ScanTable } from './ScanTable'
+import { advancedScanAvailable, readAdvancedScan } from './advancedScan'
 import { Modal } from './ui'
 
 export function ScanSource({ photo, name }: { photo?: Blob; name: string }) {
@@ -31,9 +32,13 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
   const [drafts, setDrafts] = useState(initial.parts)
   const [photos, setPhotos] = useState(files)
   const [adjust, setAdjust] = useState<File[]>()
-  const [candidate, setCandidate] = useState<{ photo: File; parts: ScanPart[] }>()
+  const [candidate, setCandidate] = useState<{ photo: File; parts: ScanPart[]; advanced?: boolean }>()
   const [status, setStatus] = useState('')
   const [reading, setReading] = useState(false)
+  const [readingOnline, setReadingOnline] = useState(false)
+  const [confirmUpload, setConfirmUpload] = useState(false)
+  const [connection, setConnection] = useState(navigator.onLine)
+  const [available, setAvailable] = useState<boolean>()
   const job = useRef<AbortController>(null)
   const camera = useRef<HTMLInputElement>(null)
   const gallery = useRef<HTMLInputElement>(null)
@@ -41,6 +46,47 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
   const photo = photos[index]
 
   useEffect(() => () => job.current?.abort(), [])
+
+  useEffect(() => {
+    const sync = () => setConnection(navigator.onLine)
+    window.addEventListener('online', sync)
+    window.addEventListener('offline', sync)
+    return () => {
+      window.removeEventListener('online', sync)
+      window.removeEventListener('offline', sync)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!connection) return
+    const controller = new AbortController()
+    void advancedScanAvailable(controller.signal).then(value => {
+      if (!controller.signal.aborted) setAvailable(value)
+    }).catch(() => { if (!controller.signal.aborted) setAvailable(false) })
+    return () => controller.abort()
+  }, [connection])
+
+  async function runAdvanced() {
+    setConfirmUpload(false)
+    const controller = new AbortController()
+    job.current = controller
+    setReading(true)
+    setReadingOnline(true)
+    setStatus('')
+    try {
+      const parts = await readAdvancedScan(photo, controller.signal)
+      if (controller.signal.aborted) return
+      if (parts.length) setCandidate({ photo, parts, advanced: true })
+      else setStatus('Advanced Scan found no readable text. Your current text is still here.')
+    } catch (error) {
+      if (!controller.signal.aborted) setStatus(error instanceof Error ? error.message : 'Advanced Scan could not finish.')
+    } finally {
+      if (!controller.signal.aborted) {
+        setReading(false)
+        setReadingOnline(false)
+      }
+    }
+  }
 
   async function rerun(source: File, thorough = false, forceTable = false) {
     const controller = new AbortController()
@@ -66,6 +112,7 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
 
   function changeSlide(next: number) {
     setIndex(next)
+    setConfirmUpload(false)
     setStatus('')
     onChange(photos, { parts: drafts, index: next })
   }
@@ -104,6 +151,26 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
             <button className="button secondary" disabled={reading || !!candidate} onClick={() => void rerun(photo, true)}><ScanLine size={16} /> Enhanced scan</button>
             <button className="button secondary" disabled={reading || !!candidate} onClick={() => void rerun(photo, true, true)}>Read as table</button>
           </div>
+          <div className="advanced-scan-panel">
+            <button type="button" className="button secondary" disabled={reading || !!candidate || !connection || available !== true}
+              onClick={() => setConfirmUpload(true)}>Try Advanced Scan</button>
+            <p className="help">{!connection ? 'Connect to Wi-Fi or mobile data.' :
+              available === false ? 'Advanced Scan is unavailable right now.' :
+              'Online layout recognition for tables and lists.'}</p>
+            {confirmUpload && <div className="scan-candidate" role="group" aria-label="Confirm photo upload">
+              <p>Send this photo to Microsoft Azure to read the text and layout?</p>
+              <div className="button-row">
+                <button type="button" className="button secondary" onClick={() => setConfirmUpload(false)}>Cancel</button>
+                <button type="button" className="button primary" disabled={!connection || reading} onClick={() => void runAdvanced()}>Send photo &amp; scan</button>
+              </div>
+            </div>}
+            {readingOnline && <button type="button" className="button secondary" onClick={() => {
+              job.current?.abort()
+              setReadingOnline(false)
+              setReading(false)
+              setStatus('Advanced Scan canceled. Your current text is still here.')
+            }}>Cancel online scan</button>}
+          </div>
           <input ref={camera} type="file" accept="image/*" capture="environment" aria-label="Retake this slide" hidden onChange={event => {
             const file = event.currentTarget.files?.[0]
             event.currentTarget.value = ''
@@ -116,10 +183,11 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
           }} />
         </div>
         <div className="review-fields">
-          {(reading || status) && <p className="help" role="status">{reading ? 'Reading this photo…' : status}</p>}
+          {(reading || status) && <p className="help" role="status">{readingOnline ? 'Reading this photo online…' : reading ? 'Reading this photo…' : status}</p>}
           {candidate && <section className="scan-candidate" aria-label="Newly scanned text">
-            <strong>Newly scanned text</strong>
-            <p>{partsToText(candidate.parts)}</p>
+            <strong>{candidate.advanced ? 'Advanced Scan result' : 'Newly scanned text'}</strong>
+            {candidate.parts.map((part, i) => part.style === 'table' ? <ScanTable key={i} text={part.text} /> :
+              <p key={i}>{partsToText([part])}</p>)}
             <div className="button-row">
               <button className="button secondary" onClick={() => setCandidate(undefined)}>Keep current text</button>
               <button className="button primary" onClick={() => {
