@@ -28,7 +28,7 @@ function samePosition(a: Word, b: Word) {
 
 export function readLines(page: Page, alternatives: Page[]) {
   const candidates = alternatives.filter(other => Math.abs((other.rotateRadians ?? 0) - (page.rotateRadians ?? 0)) < .004)
-    .flatMap(pageWords).filter(word => word.confidence >= 85 && !/\d/u.test(word.text) && token(word.text))
+    .flatMap(pageWords).filter(word => word.confidence >= 75 && isWord.test(word.text))
   const rows = new Map<number, Word[]>()
   for (const candidate of candidates) {
     const row = Math.floor((candidate.bbox.y0 + candidate.bbox.y1) / 80)
@@ -54,14 +54,18 @@ export function readLines(page: Page, alternatives: Page[]) {
 
       const match = token(word.text)
       const row = Math.floor((word.bbox.y0 + word.bbox.y1) / 80)
-      const guesses = match && word.confidence < 68
-        ? [row - 1, row, row + 1].flatMap(index => rows.get(index) ?? [])
-          .filter(other => samePosition(word, other) && resembles(match[2], token(other.text)![2]))
-        : []
+      const numeric = /\d/u.test(word.text)
+      const nearby = numeric || (match && word.confidence < 68)
+        ? [row - 1, row, row + 1].flatMap(index => rows.get(index) ?? []).filter(other => samePosition(word, other)) : []
+      const guesses = match && word.confidence < 68 ? nearby.filter(other => {
+        const alternative = token(other.text)
+        return other.confidence >= 85 && !/\d/u.test(other.text) && alternative && resembles(match[2], alternative[2])
+      }) : []
+      const disputedValue = numeric && nearby.some(other => /\d/u.test(other.text) && normalize(other.text) !== normalize(word.text))
       const distinct = new Set(guesses.map(other => normalize(token(other.text)![2])))
       const alternative = distinct.size === 1 ? token(guesses[0].text) : null
       const value = match && alternative ? match[1] + alternative[2] + match[3] : word.text
-      if (value !== word.text || (word.confidence < 68 && isWord.test(word.text))) checks.push(value)
+      if (disputedValue || value !== word.text || (word.confidence < 68 && isWord.test(word.text))) checks.push(value)
       text += value
     }
     return { text: text + line.text.slice(cursor), checks }

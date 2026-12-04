@@ -1,7 +1,7 @@
 export const colors = ['violet', 'blue', 'mint', 'peach', 'pink'] as const
 
 export type Subject = { id: string; name: string; color: typeof colors[number] }
-export type TextStyle = 'text' | 'heading' | 'bullet' | 'check' | 'highlight'
+export type TextStyle = 'text' | 'heading' | 'bullet' | 'check' | 'highlight' | 'table'
 export type TextBlock = { id: string; kind: 'text'; style: TextStyle; text: string; checked?: boolean; generated?: 'summary' }
 export type ScanBlock = { id: string; kind: 'scan'; file: string; name: string }
 export type Block = TextBlock | ScanBlock

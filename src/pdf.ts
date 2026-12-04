@@ -139,7 +139,7 @@ export async function exportPdf(notes: Note[], subjects: Subject[], options: Pdf
       if (block.kind === 'text') {
         if (!block.text.trim()) continue
         const prefix = block.style === 'bullet' ? '•  ' : block.style === 'check' ? (block.checked ? '[x]  ' : '[ ]  ') : ''
-        write(prefix + block.text, block.style === 'heading' ? 16 : 12, block.style === 'heading', block.style === 'highlight')
+        write(prefix + (block.style === 'table' ? block.text.replaceAll('\t', '  |  ') : block.text), block.style === 'heading' ? 16 : 12, block.style === 'heading', block.style === 'highlight')
         continue
       }
 

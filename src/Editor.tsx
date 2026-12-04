@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, CalendarDays, ChevronDown, FileImage, FileText, Heading, Highlighter, List, ListChecks, Layers, MoreHorizontal, Pin, Plus, RotateCw, ScanLine, ScanText, Search, Sparkles, Tag, Trash2, Type } from 'lucide-react'
 import { longDate, titleOf, type Block, type Note, type ScanBlock, type Subject, type TextBlock, type TextStyle } from './model'
+import { ScanTable } from './ScanTable'
 import { readScan } from './storage'
 import { textMatches } from './noteSearch'
 
@@ -67,12 +68,14 @@ function TextEntry({ block, onText, onCheck, onFocus, onContinue }: {
   return <div className={'text-entry type-' + block.style + (block.checked && block.style === 'check' ? ' line-done' : '')}>
     {block.style === 'check' && <input type="checkbox" checked={Boolean(block.checked)} aria-label={'Mark complete: ' + (block.text || 'checklist item')} onChange={onCheck} />}
     {block.style === 'bullet' && <span className="note-bullet" aria-hidden />}
+    {block.style === 'table' && <ScanTable text={block.text} />}
+    {block.style === 'table' && <span className="table-edit-label">Edit rows · Use tabs between cells</span>}
     <textarea ref={ref} data-block={block.id} rows={1} aria-label={block.style === 'text' ? 'Note text' : 'Note ' + block.style}
-      placeholder={{ text: 'Start writing…', heading: 'Heading', bullet: 'List item', check: 'To-do item', highlight: 'Something to remember…' }[block.style]}
+      placeholder={{ text: 'Start writing…', heading: 'Heading', bullet: 'List item', check: 'To-do item', highlight: 'Something to remember…', table: 'Enter one row per line, with tabs between cells' }[block.style]}
       value={block.text} onFocus={onFocus} onChange={event => onText(event.target.value)}
       onKeyDown={event => {
         if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-        if (block.style === 'text' || block.style === 'highlight') return
+        if (block.style === 'text' || block.style === 'highlight' || block.style === 'table') return
         event.preventDefault()
         onContinue(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
       }} />

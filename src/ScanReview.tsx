@@ -4,6 +4,7 @@ import { groupScanParts, partsToText, type ScanPart } from './scanLayout'
 import { recognizePhotos, type TextResult } from './recognize'
 import { Scanner } from './Scanner'
 import type { ReviewDraft } from './scanDraft'
+import { ScanTable } from './ScanTable'
 import { Modal } from './ui'
 
 export function ScanSource({ photo, name }: { photo?: Blob; name: string }) {
@@ -41,15 +42,19 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
 
   useEffect(() => () => job.current?.abort(), [])
 
-  async function rerun(source: File, thorough = false) {
+  async function rerun(source: File, thorough = false, forceTable = false) {
     const controller = new AbortController()
     job.current = controller
     setReading(true)
     setCandidate(undefined)
     setStatus('')
     try {
-      const [result] = await recognizePhotos([source], { signal: controller.signal, thorough, progress: () => {} })
+      const [result] = await recognizePhotos([source], { signal: controller.signal, thorough, forceTable, progress: () => {} })
       if (controller.signal.aborted) return
+      if (forceTable && !result?.parts.some(part => part.style === 'table')) {
+        setStatus('Could not find aligned rows and columns. Your current text is still here.')
+        return
+      }
       if (result?.parts.length) setCandidate({ photo: source, parts: result.parts })
       else setStatus('No readable text this time. Your current text is still here.')
     } catch {
@@ -72,7 +77,7 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
     onChange(nextPhotos, { parts: text, index })
   }
   const pages = drafts.flatMap((draft, position) => {
-    const parts = groupScanParts(draft.flatMap(block => block.text.trim() ? [{ ...block, text: block.text.trim() }] : []))
+    const parts = groupScanParts(draft.flatMap(block => block.text.trim() ? [{ ...block, text: block.style === 'table' ? block.text : block.text.trim() }] : []))
     if (!parts.length) return []
     if (lecture) parts.unshift({ style: 'heading', text: 'Slide ' + (position + 1) })
     return [{ text: partsToText(parts), parts, unreadable: false }]
@@ -97,6 +102,7 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
             <button className="button secondary" disabled={reading || !!candidate} onClick={() => camera.current?.click()}><Camera size={16} /> Retake photo</button>
             <button className="button secondary" disabled={reading || !!candidate} onClick={() => gallery.current?.click()}><ImagePlus size={16} /> Replace photo</button>
             <button className="button secondary" disabled={reading || !!candidate} onClick={() => void rerun(photo, true)}><ScanLine size={16} /> Enhanced scan</button>
+            <button className="button secondary" disabled={reading || !!candidate} onClick={() => void rerun(photo, true, true)}>Read as table</button>
           </div>
           <input ref={camera} type="file" accept="image/*" capture="environment" aria-label="Retake this slide" hidden onChange={event => {
             const file = event.currentTarget.files?.[0]
@@ -128,11 +134,12 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
             <div className="review-part-tools">
               <select aria-label={'Format for text ' + (partIndex + 1)} value={part.style}
                 onChange={event => update(draft.map((item, i) => i === partIndex ? { ...item, style: event.target.value as ScanPart['style'] } : item))}>
-                <option value="text">Text</option><option value="heading">Heading</option><option value="bullet">Bullet</option>
+                <option value="text">Text</option><option value="heading">Heading</option><option value="bullet">Bullet</option><option value="table">Table</option>
               </select>
               <button className="icon-button" aria-label={'Remove text ' + (partIndex + 1)} onClick={() => update(draft.filter((_, i) => i !== partIndex))}><X size={15} /></button>
             </div>
             {!!part.checks?.length && <p className="ocr-check">Check against the photo <strong>{[...new Set(part.checks)].join(', ')}</strong></p>}
+            {part.style === 'table' && <><ScanTable text={part.text} /><span className="table-edit-label">Edit rows · Use tabs between cells</span></>}
             <textarea aria-label={'Scan text ' + (partIndex + 1)} rows={Math.min(8, Math.max(2, part.text.split('\n').length + 1))} value={part.text}
               onChange={event => update(draft.map((item, i) => i === partIndex ? { ...item, text: event.target.value, checks: item.checks?.filter(word => event.target.value.includes(word)) } : item))} />
           </div>)}

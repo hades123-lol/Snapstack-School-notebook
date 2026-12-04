@@ -16,7 +16,7 @@ function list<T>(value: unknown, check: (item: unknown) => item is T): value is 
 function isBlock(value: unknown): value is Block {
   if (!isObject(value) || !isString(value.id)) return false
   if (value.kind === 'scan') return isString(value.file) && isString(value.name)
-  return value.kind === 'text' && isString(value.text) && ['text', 'heading', 'bullet', 'check', 'highlight'].includes(String(value.style))
+  return value.kind === 'text' && isString(value.text) && ['text', 'heading', 'bullet', 'check', 'highlight', 'table'].includes(String(value.style))
     && (value.checked === undefined || typeof value.checked === 'boolean')
     && (value.generated === undefined || value.generated === 'summary')
 }

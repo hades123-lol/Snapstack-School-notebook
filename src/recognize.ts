@@ -2,6 +2,7 @@ import type { Page } from 'tesseract.js'
 import { drawRotated, loadImage } from './image'
 import { flattenLighting, sampleLighting } from './scanLighting'
 import { organizePage, partsToText, type ScanPart } from './scanLayout'
+import { removeTableRules } from './scanRules'
 import { pageWords } from './ocrCleanup'
 import { asset } from './ui'
 
@@ -44,9 +45,10 @@ function quality(page: Page) {
 export async function recognizePhotos(files: Blob[], options: {
   signal: AbortSignal
   thorough?: boolean
+  forceTable?: boolean
   progress: (index: number, percent: number | null) => void
 }): Promise<TextResult[]> {
-  const { signal, progress, thorough = false } = options
+  const { signal, progress, thorough = false, forceTable = false } = options
   const { createWorker, OEM, PSM } = await import('tesseract.js')
   signal.throwIfAborted()
   const absolute = (path: string) => new URL(asset(path), document.baseURI).href
@@ -98,24 +100,34 @@ export async function recognizePhotos(files: Blob[], options: {
       const lighting = sampleLighting(input.surface)
       let page = await read(input.surface, PSM.AUTO)
       const readings = [page]
-      if (thorough || pageWords(page).some(word => word.confidence < 68) || lighting.dark || lighting.uneven || page.confidence < 88 || wordCount(page) < 4) {
+      const ruled = removeTableRules(input.surface, input.context)
+      const initialLayout = organizePage(page, [], forceTable)
+      const hasTable = initialLayout.some(part => part.style === 'table')
+      if (ruled || thorough || pageWords(page).some(word => word.confidence < 68) || lighting.dark || lighting.uneven || page.confidence < 88 || wordCount(page) < 4) {
         pass = 1
         progress(index, 55)
-        flattenLighting(input, lighting)
+        if (!ruled) flattenLighting(input, lighting)
         const flattened = await read(input.surface, PSM.AUTO)
         readings.push(flattened)
         if (quality(flattened) > quality(page) + 1) page = flattened
       }
-      if (thorough || page.confidence < 80 || wordCount(page) < 4) {
+      if (ruled || hasTable || thorough || page.confidence < 80 || wordCount(page) < 4) {
         pass = 2
         progress(index, 82)
-        const contrast = drawRotated(image, 0, 2900, 1600)
-        enhanceContrast(contrast.surface, contrast.context)
+        const contrast = ruled ? input : drawRotated(image, 0, 2900, 1600)
+        if (!ruled) enhanceContrast(contrast.surface, contrast.context)
         const sparse = await read(contrast.surface, PSM.SPARSE_TEXT)
         readings.push(sparse)
         if (quality(sparse) > quality(page) + 3) page = sparse
       }
-      const parts = organizePage(page, readings.filter(reading => reading !== page))
+      const tableCells = (parts: ScanPart[]) => parts.reduce((total, part) =>
+        part.style === 'table' ? total + part.text.split(/[\t\n]/u).filter(Boolean).length : total, 0)
+      let parts = organizePage(page, readings.filter(reading => reading !== page), forceTable || ruled)
+      for (const alternate of readings.filter(reading => reading !== page)) {
+        if (quality(alternate) < quality(page) - 12) continue
+        const layout = organizePage(alternate, readings.filter(reading => reading !== alternate), forceTable || ruled)
+        if (tableCells(layout) > tableCells(parts)) parts = layout
+      }
       results.push({ text: partsToText(parts), parts, unreadable: !parts.length })
       progress(index, 100)
       index++
