@@ -1,3 +1,6 @@
 {
-  "outputDirectory": "dist"
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "",
+  "outputDirectory": "release"
 }

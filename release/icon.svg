@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Snapstack app icon</title>
+  <rect x="18" y="5" width="37" height="43" rx="8" fill="#1C1E22"/>
+  <rect x="9" y="15" width="36" height="43" rx="7" fill="#fff" stroke="#1C1E22" stroke-width="4"/>
+  <path d="M19 34v-5h5m11 10v5h-5M24 36.5h6" fill="none" stroke="#EB4B19" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

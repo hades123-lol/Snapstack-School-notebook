@@ -22,3 +22,7 @@ Results appear beside the current text so you can check them before replacing it
 The browser runs PaddleOCR.js and ONNX Runtime Web in a worker. Photos stay on-device.
 The build downloads pinned, checksum-verified model and runtime assets, which the PWA
 serves from its own origin and stores on demand for offline use.
+
+## Production deployment
+
+Vercel serves the prebuilt site in `release/`. To publish a new build, replace the contents of that directory with the complete new build, including its service worker, manifest, and OCR assets.
