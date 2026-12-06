@@ -1,15 +1,17 @@
 import { useEffect, useEffectEvent, useRef, useState, type PointerEvent } from 'react'
-import { Camera, Check, Crop, ImagePlus, RotateCcw, RotateCw, ScanLine } from 'lucide-react'
+import { Camera, Check, Crop, ImagePlus, RotateCcw, RotateCw, ScanLine, Wand2 } from 'lucide-react'
 import { drawRotated, fullPage, loadImage, processPage, type Filter, type Point } from './image'
 import type { CropDraft } from './scanDraft'
 import { Modal } from './ui'
+import { inkBounds } from './scanPrep'
+import { getSettings } from './settings'
 
 export function ScanPicker({ onClose, onFiles, single, toText, newNote = false, onLecture }: {
   onClose: () => void; onFiles: (files: File[], review: boolean) => void; single: boolean; toText: boolean; newNote?: boolean; onLecture?: () => void
 }) {
   const camera = useRef<HTMLInputElement>(null)
   const gallery = useRef<HTMLInputElement>(null)
-  const [review, setReview] = useState(true)
+  const [review, setReview] = useState(() => getSettings().reviewScan)
   return <Modal title={single ? 'Replace scanned page' : toText ? 'Scan to text' : 'Add pictures'} onClose={onClose}>
     <div className="modal-body">
       <p className="help">{toText
@@ -41,7 +43,7 @@ export function Scanner({ files, onPage, onClose, onPrepared, crop, onCrop, clos
   const [index, setIndex] = useState(prepared.length)
   const [image, setImage] = useState<HTMLImageElement>()
   const [rotation, setRotation] = useState(crop?.rotation ?? 0)
-  const [filter, setFilter] = useState<Filter>(crop?.filter ?? 'original')
+  const [filter, setFilter] = useState<Filter>(crop?.filter ?? (onPrepared ? 'original' : getSettings().scanFilter))
   const [points, setPoints] = useState(() => crop?.points ?? fullPage())
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -82,11 +84,22 @@ export function Scanner({ files, onPage, onClose, onPrepared, crop, onCrop, clos
     const rect = bounds.current?.getBoundingClientRect()
     if (rect) move(corner, (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height)
   }
+  const [fitNote, setFitNote] = useState('')
+  const autoFit = () => {
+    const surface = view.current
+    const box = surface && inkBounds(surface)
+    if (!box) { setFitNote('Could not find the text. Drag the corners yourself.'); return }
+    const pad = 0.025
+    const x0 = Math.max(0, box.x0 - pad), y0 = Math.max(0, box.y0 - pad), x1 = Math.min(1, box.x1 + pad), y1 = Math.min(1, box.y1 + pad)
+    if ((x1 - x0) * (y1 - y0) > 0.96) { setFitNote('The text already fills the page.'); return }
+    setPoints([{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }])
+    setFitNote('Fitted to the text. Drag a corner to fine-tune.')
+  }
   const next = () => {
     if (index + 1 >= files.length) { onClose(); return }
     setImage(undefined)
     setRotation(0)
-    setFilter('original')
+    setFilter(onPrepared ? 'original' : getSettings().scanFilter)
     setPoints(fullPage())
     setError('')
     setIndex(index + 1)
@@ -150,14 +163,15 @@ export function Scanner({ files, onPage, onClose, onPrepared, crop, onCrop, clos
       </div>
       <div className="scan-options">
         <div className="segmented" aria-label="Image filter">
-          {(['original', 'grayscale', 'bw'] as const).map(value => <button key={value} type="button" aria-pressed={filter === value}
+          {(['original', 'enhance', 'grayscale', 'bw'] as const).map(value => <button key={value} type="button" aria-pressed={filter === value}
             className={filter === value ? 'selected' : ''} onClick={() => setFilter(value)}>
-            {{ original: 'Original', grayscale: 'Grayscale', bw: 'B&W' }[value]}
+            {{ original: 'Original', enhance: 'Document', grayscale: 'Gray', bw: 'B&W' }[value]}
           </button>)}
         </div>
         <div className="button-row">
           <button className="icon-button bordered" title="Rotate left" aria-label="Rotate left" onClick={() => { setRotation(rotation - 1); setPoints(fullPage()) }}><RotateCcw size={17} /></button>
           <button className="icon-button bordered" title="Rotate right" aria-label="Rotate right" onClick={() => { setRotation(rotation + 1); setPoints(fullPage()) }}><RotateCw size={17} /></button>
+          <button className="icon-button bordered" title="Auto-fit to text" aria-label="Auto-fit crop to text" disabled={!image} onClick={autoFit}><Wand2 size={17} /></button>
           <button className="icon-button bordered" title="Reset crop" aria-label="Reset crop" onClick={() => setPoints(fullPage())}><Crop size={17} /></button>
         </div>
       </div>
@@ -165,6 +179,7 @@ export function Scanner({ files, onPage, onClose, onPrepared, crop, onCrop, clos
         onClick={() => onPrepared([...prepared, ...files.slice(index)])}>
         {index === 0 ? 'Scan all original photos' : 'Scan remaining original photos'}
       </button>}
+      {fitNote && <p className="help" role="status">{fitNote}</p>}
       {!onPrepared && <p className="help">Drag the corner handles to crop and straighten the page.</p>}
       {error && <p className="error-message" role="alert">{error}</p>}
     </div>

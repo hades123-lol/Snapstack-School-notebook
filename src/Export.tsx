@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, Download, FileText, Share2 } from 'lucide-react'
 import { titleOf, type Flashcard, type Note, type Subject } from './model'
-import { Modal } from './ui'
+import { Modal, Select } from './ui'
 import type { PdfOptions } from './pdf'
 
 function filename(name: string) {
@@ -82,8 +82,10 @@ export function Export({ notes, subjects, cards, current, onClose }: { notes: No
   return <Modal title="Export PDF" onClose={() => { if (!busy) onClose() }} wide>
     <div className="modal-body export-body">
       <div className="export-settings">
-        <label className="field">PDF type<select disabled={busy} value={reviewer ? 'reviewer' : 'notes'} onChange={event => {
-          const next = event.target.value === 'reviewer'
+        <div className="field">PDF type<Select label="PDF type" disabled={busy} value={reviewer ? 'reviewer' : 'notes'}
+          options={[{ value: 'notes', label: 'Notes PDF', hint: 'Your notes with formatting and scans' }, { value: 'reviewer', label: 'Reviewer PDF', hint: 'Key points and practice questions' }]}
+          onChange={value => {
+          const next = value === 'reviewer'
           setReviewer(next)
           if (next) selectReviewSubject(reviewSubject)
           else {
@@ -91,26 +93,17 @@ export function Export({ notes, subjects, cards, current, onClose }: { notes: No
             setName(current ? titleOf(current) : 'Snapstack notes')
             rebuild()
           }
-        }}>
-          <option value="notes">Notes PDF</option><option value="reviewer">Reviewer PDF</option>
-        </select></label>
-        <p className="export-type-help">{reviewer
-          ? 'Key points and practice questions, with answers on separate pages.'
-          : 'A copy of your selected notes, including attached photos.'}</p>
+        }} /></div>
         <label className="field export-field">File name<input value={name} disabled={busy} onChange={event => { setName(event.target.value); if (reviewer) rebuild() }} /></label>
         <div className="export-options">
-          <label className="field">Paper size<select disabled={busy} value={paper} onChange={event => { setPaper(event.target.value as PdfOptions['paper']); rebuild() }}>
-            <option value="a4">A4</option><option value="letter">Letter</option>
-          </select></label>
-          {!reviewer && <label className="field">Image quality<select disabled={busy} value={smaller ? 'smaller' : 'clear'} onChange={event => { setSmaller(event.target.value === 'smaller'); rebuild() }}>
-            <option value="clear">Clear</option><option value="smaller">Smaller file</option>
-          </select></label>}
+          <div className="field">Paper size<Select label="Paper size" disabled={busy} value={paper} options={[{ value: 'a4', label: 'A4' }, { value: 'letter', label: 'Letter' }]}
+            onChange={value => { setPaper(value as PdfOptions['paper']); rebuild() }} /></div>
+          {!reviewer && <div className="field">Image quality<Select label="Image quality" disabled={busy} value={smaller ? 'smaller' : 'clear'}
+            options={[{ value: 'clear', label: 'Clear' }, { value: 'smaller', label: 'Smaller file' }]}
+            onChange={value => { setSmaller(value === 'smaller'); rebuild() }} /></div>}
         </div>
-        {reviewer && <label className="field export-field">Subject<select disabled={busy} value={reviewSubject}
-          onChange={event => selectReviewSubject(event.target.value)}>
-          <option value="">All subjects</option>
-          {subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
-        </select></label>}
+        {reviewer && <div className="field export-field">Subject<Select label="Subject" disabled={busy} value={reviewSubject} onChange={selectReviewSubject}
+          options={[{ value: '', label: 'All subjects' }, ...subjects.map(subject => ({ value: subject.id, label: subject.name }))]} /></div>}
         <fieldset className="export-notes"><legend>Notes to include</legend>
           {!visibleNotes.length && <p className="help">No notes in this subject.</p>}
           {visibleNotes.map(note => <label key={note.id}><input type="checkbox" disabled={busy} checked={selection.includes(note.id)}

@@ -1,0 +1,158 @@
+[
+ {
+  "name": "clean_para",
+  "file": "img/clean_para.jpg",
+  "truth": "Photosynthesis is the process by which green plants convert light energy into chemical energy. Chlorophyll absorbs sunlight and uses it to turn carbon dioxide and water into glucose and oxygen.",
+  "layout": [
+   "text",
+   "text"
+  ]
+ },
+ {
+  "name": "small_text",
+  "file": "img/small_text.jpg",
+  "truth": "Photosynthesis is the process by which green plants convert light energy into chemical energy. Chlorophyll absorbs sunlight and uses it to turn carbon dioxide and water into glucose and oxygen.",
+  "layout": [
+   "text",
+   "text"
+  ]
+ },
+ {
+  "name": "uneven_light",
+  "file": "img/uneven_light.jpg",
+  "truth": "Photosynthesis is the process by which green plants convert light energy into chemical energy. Chlorophyll absorbs sunlight and uses it to turn carbon dioxide and water into glucose and oxygen.",
+  "layout": [
+   "text",
+   "text"
+  ]
+ },
+ {
+  "name": "skew_blur",
+  "file": "img/skew_blur.jpg",
+  "truth": "Photosynthesis is the process by which green plants convert light energy into chemical energy. Chlorophyll absorbs sunlight and uses it to turn carbon dioxide and water into glucose and oxygen.",
+  "layout": [
+   "text",
+   "text"
+  ]
+ },
+ {
+  "name": "dark_slide",
+  "file": "img/dark_slide.jpg",
+  "truth": "Cell Structure The nucleus controls cell activities Mitochondria produce energy for the cell Ribosomes build proteins from amino acids The cell membrane controls what enters and leaves",
+  "layout": [
+   "heading",
+   "bullet",
+   "bullet",
+   "bullet",
+   "bullet"
+  ]
+ },
+ {
+  "name": "color_slide",
+  "file": "img/color_slide.jpg",
+  "truth": "Cell Structure The nucleus controls cell activities Mitochondria produce energy for the cell Ribosomes build proteins from amino acids The cell membrane controls what enters and leaves",
+  "layout": [
+   "heading",
+   "bullet",
+   "bullet",
+   "bullet",
+   "bullet"
+  ]
+ },
+ {
+  "name": "doc_layout",
+  "file": "img/doc_layout.jpg",
+  "truth": "Newton's Laws of Motion An object at rest stays at rest unless a net force acts on it. This idea is called inertia and it describes how matter resists changes in motion. 1. First law: an object keeps its velocity 2. Second law: force equals mass times acceleration 3. Third law: every action has an equal reaction These laws explain why seat belts protect passengers during a sudden stop.",
+  "layout": [
+   "heading",
+   "text",
+   "numbered",
+   "numbered",
+   "numbered",
+   "text"
+  ]
+ },
+ {
+  "name": "doc_photo",
+  "file": "img/doc_photo.jpg",
+  "truth": "Newton's Laws of Motion An object at rest stays at rest unless a net force acts on it. This idea is called inertia and it describes how matter resists changes in motion. 1. First law: an object keeps its velocity 2. Second law: force equals mass times acceleration 3. Third law: every action has an equal reaction These laws explain why seat belts protect passengers during a sudden stop.",
+  "layout": [
+   "heading",
+   "text",
+   "numbered",
+   "numbered",
+   "numbered",
+   "text"
+  ]
+ },
+ {
+  "name": "low_contrast",
+  "file": "img/low_contrast.jpg",
+  "truth": "Photosynthesis is the process by which green plants convert light energy into chemical energy. Chlorophyll absorbs sunlight and uses it to turn carbon dioxide and water into glucose and oxygen.",
+  "layout": [
+   "text",
+   "text"
+  ]
+ },
+ {
+  "name": "hard_shadow",
+  "file": "img/hard_shadow.jpg",
+  "truth": "Photosynthesis is the process by which green plants convert light energy into chemical energy. Chlorophyll absorbs sunlight and uses it to turn carbon dioxide and water into glucose and oxygen.",
+  "layout": [
+   "text",
+   "text"
+  ]
+ },
+ {
+  "name": "glare",
+  "file": "img/glare.jpg",
+  "truth": "Photosynthesis is the process by which green plants convert light energy into chemical energy. Chlorophyll absorbs sunlight and uses it to turn carbon dioxide and water into glucose and oxygen.",
+  "layout": [
+   "text",
+   "text"
+  ]
+ },
+ {
+  "name": "tiny_jpeg",
+  "file": "img/tiny_jpeg.jpg",
+  "truth": "Photosynthesis is the process by which green plants convert light energy into chemical energy. Chlorophyll absorbs sunlight and uses it to turn carbon dioxide and water into glucose and oxygen.",
+  "layout": [
+   "text",
+   "text"
+  ]
+ },
+ {
+  "name": "motion_blur",
+  "file": "img/motion_blur.jpg",
+  "truth": "Photosynthesis is the process by which green plants convert light energy into chemical energy. Chlorophyll absorbs sunlight and uses it to turn carbon dioxide and water into glucose and oxygen.",
+  "layout": [
+   "text",
+   "text"
+  ]
+ },
+ {
+  "name": "doc_shadow_skew",
+  "file": "img/doc_shadow_skew.jpg",
+  "truth": "Newton's Laws of Motion An object at rest stays at rest unless a net force acts on it. This idea is called inertia and it describes how matter resists changes in motion. 1. First law: an object keeps its velocity 2. Second law: force equals mass times acceleration 3. Third law: every action has an equal reaction These laws explain why seat belts protect passengers during a sudden stop.",
+  "layout": [
+   "heading",
+   "text",
+   "numbered",
+   "numbered",
+   "numbered",
+   "text"
+  ]
+ },
+ {
+  "name": "teal_slide_small",
+  "file": "img/teal_slide_small.jpg",
+  "truth": "Cell Structure The nucleus controls cell activities Mitochondria produce energy for the cell Ribosomes build proteins from amino acids The cell membrane controls what enters and leaves",
+  "layout": [
+   "heading",
+   "bullet",
+   "bullet",
+   "bullet",
+   "bullet"
+  ]
+ }
+]

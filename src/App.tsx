@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Archive, BookOpen, BookOpenCheck, Check, ChevronDown, ChevronLeft, CircleHelp, CloudOff, Download, FileText, HardDrive, LibraryBig, LoaderCircle, Menu as MenuIcon, Pin, Plus, NotebookPen, PackageOpen, ScanLine, Search, Smartphone, Sparkles, Trash2, X } from 'lucide-react'
+import { Archive, BookOpen, BookOpenCheck, Check, ChevronDown, ChevronLeft, CircleHelp, CloudOff, Download, FileText, HardDrive, LibraryBig, LoaderCircle, Menu as MenuIcon, Pin, Plus, NotebookPen, PackageOpen, ScanLine, Search, Settings as SettingsIcon, Smartphone, Sparkles, Trash2, X } from 'lucide-react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Editor, Menu } from './Editor'
 import { Export } from './Export'
@@ -22,8 +22,11 @@ import { BackupDialog } from './BackupDialog'
 import { restoreBackup } from './backup'
 import { colors, excerpt, id, shortDate, textBlock, titleOf, type Block, type Flashcard, type Library, type Note, type ScanBlock, type Subject, type TextBlock, type TextStyle } from './model'
 import { openLibrary, pruneScans, readScan, retireScan, saveLibrary, saveScan } from './storage'
-import { asset, Modal, StartupIntro } from './ui'
+import { asset, Modal, Select, StartupIntro } from './ui'
+import { subjectHex } from './format'
 import { InfoDialog, InfoLinks, Welcome, type InfoPage } from './Onboarding'
+import { Settings as SettingsDialog } from './SettingsDialog'
+import { applySettings, getSettings, watchSystemTheme } from './settings'
 import { summarizeBlocks } from './summary'
 import { findText, matchSnippet } from './noteSearch'
 import type { TextResult } from './recognize'
@@ -53,6 +56,7 @@ export function App() {
     catch { return false }
   })
   const [info, setInfo] = useState<InfoPage>()
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const infoTrigger = useRef<HTMLButtonElement>(null)
   const finishIntro = useCallback(() => setIntroDone(true), [])
 
@@ -457,7 +461,12 @@ export function App() {
       updateBlock(noteId, block.id, { style: 'text', checked: false })
       return
     }
-    const next = textBlock(block.style === 'heading' ? 'text' : block.style, block.text.slice(end))
+    const heading = block.style === 'heading' || block.style === 'subheading'
+    const next: TextBlock = {
+      ...block, id: id(), text: block.text.slice(end), checked: false, num: undefined, generated: undefined,
+      style: heading ? 'text' : block.style,
+      ...(heading ? { size: undefined, bold: undefined } : {}),
+    }
     updateNote(noteId, note => ({
       blocks: note.blocks.flatMap(item => item.id === block.id
         ? [{ ...block, text: block.text.slice(0, start) }, next]
@@ -632,10 +641,14 @@ export function App() {
     const draft = scanDraft.current.current
     const blocks = pages.flatMap(page => page.parts).map((part, position) => ({
       id: draft ? draft.id + ':' + position : id(), kind: 'text' as const, style: part.style, text: part.text,
+      ...(part.style === 'check' ? { checked: Boolean(part.checked) } : {}),
+      ...(part.style === 'numbered' && part.num ? { num: part.num } : {}),
     }))
     const last = blocks.at(-1)
     if (!last) return
-    const noteId = target.note ?? createNote(blocks, draft?.subject)?.id
+    const lead = blocks[0]
+    const asTitle = !target.note && blocks.length > 1 && lead.style === 'heading' && lead.text.trim().length > 0 && lead.text.length <= 80
+    const noteId = target.note ?? createNote(asTitle ? blocks.slice(1) : blocks, draft?.subject, asTitle ? lead.text.trim() : '')?.id
     if (!noteId) return
     if (target.note) insertBlocks(noteId, target.after, blocks)
     const inserted = blocks.map(block => block.id)
@@ -645,7 +658,7 @@ export function App() {
     setUndoMessage(undefined)
     setScanConfirmation({
       note: noteId,
-      block: blocks[0].id,
+      block: (asTitle ? blocks[1] : blocks[0]).id,
       message: pages.length === 1 ? 'Text added to note' : 'Text added from ' + pages.length + ' photos',
     })
     const saved = notebookWrite.current
@@ -717,6 +730,7 @@ export function App() {
       .some(text => findText(text, cleanQuery)))
     .sort((a, b) => sort === 'title' ? titleOf(a).localeCompare(titleOf(b)) : b.updatedAt - a.updatedAt)
   const note = viewNotes.find(item => item.id === selected) ?? (!mobileNote ? notes[0] : undefined)
+  const saveShort = { loading: 'Opening…', saving: 'Saving…', saved: 'Saved', temporary: 'Temporary', error: 'Not saved' }[saveState]
   const saveLabel = { loading: 'Opening notebook…', saving: 'Saving…', saved: 'Saved on this device', temporary: 'Temporary session', error: 'Changes not saved' }[saveState]
 
   if (!started) return <>
@@ -753,6 +767,7 @@ export function App() {
         <nav className="main-nav secondary-nav" aria-label="Notebook management">
           <button disabled={!library} onClick={() => setFeaturePanel('backup')}><Archive size={16} /> Backup</button>
           <button disabled={!library} onClick={() => setFeaturePanel('trash')}><Trash2 size={16} /> Recently deleted</button>
+          <button onClick={() => setSettingsOpen(true)}><SettingsIcon size={16} /> Settings</button>
         </nav>
         {!installed && <button className="install-button" onClick={() => void install()}>
           <span className="install-icon"><Smartphone size={17} /></span>
@@ -773,7 +788,7 @@ export function App() {
           <div className={'editor-status save-' + saveState} role="status" title={saveLabel}>
             {saveState === 'saved' ? <Check size={15} />
               : saveState === 'saving' ? <LoaderCircle size={15} className="save-spinner" />
-              : <HardDrive size={14} />}<span>{saveLabel}</span>
+              : <HardDrive size={14} />}<span className="status-long">{saveLabel}</span><span className="status-short">{saveShort}</span>
           </div>
           {!inStudy && <button className="button secondary export-action" aria-label="Export PDF" onClick={() => setExportOpen(true)} disabled={!library?.notes.length}><Download size={16} /><span>Export<span className="export-pdf-word"> PDF</span></span></button>}
         </div>
@@ -791,7 +806,7 @@ export function App() {
         <section className="notes-panel" aria-label="Notes list">
           <header className="notes-heading">
             <h1>{section}</h1>
-            <Menu label="Notebook tools" trigger={<>Tools <ChevronDown size={14} /></>}>
+            <Menu label="Notebook tools" trigger={<>More <ChevronDown size={14} /></>}>
               <button type="button" disabled={!library} onClick={() => setTemplatesOpen(true)}><NotebookPen size={16} /> Templates</button>
               <button type="button" disabled={!library} onClick={() => setFeaturePanel('packs')}><PackageOpen size={16} /> Study packs</button>
             </Menu>
@@ -822,8 +837,8 @@ export function App() {
           </div>
           <div className="notes-panel-heading">
             <span role="status">{library && `${notes.length} ${cleanQuery ? (notes.length === 1 ? 'result' : 'results') : (notes.length === 1 ? 'note' : 'notes')}`}</span>
-            <label className="sort-field"><select aria-label="Sort notes" value={sort} onChange={event => setSort(event.target.value)}>
-              <option value="recent">Most recent</option><option value="title">Title</option></select><ChevronDown size={13} /></label>
+            <Select compact className="sort-field" label="Sort notes" value={sort} onChange={setSort}
+              options={[{ value: 'recent', label: 'Most recent' }, { value: 'title', label: 'Title (A–Z)' }]} />
           </div>
           <div className="note-cards">
             {notes.map(item => {
@@ -879,6 +894,7 @@ export function App() {
       <nav className="mobile-tabs" aria-label="Quick navigation">
         <button type="button" aria-current={!inStudy ? 'page' : undefined} onClick={() => browse('all')}><LibraryBig size={19} /> Notes</button>
         <button type="button" aria-current={inStudy ? 'page' : undefined} onClick={() => { if (!inStudy) openStudy() }}><BookOpenCheck size={19} /> Study</button>
+        <button type="button" onClick={() => setSettingsOpen(true)}><SettingsIcon size={19} /> Settings</button>
       </nav>
     </main>
     {subjectDialog && <Modal title={subjectDialog === 'new' ? 'New subject' : 'Edit subject'} onClose={() => setSubjectDialog(undefined)}>
@@ -900,11 +916,10 @@ export function App() {
         <p className="help">Remove <strong>{deleteSubject.subject.name}</strong> from your subjects?</p>
         {affectedNotes > 0 && <>
           <p className="help">{affectedNotes === 1 ? 'Its note and attachments will be kept.' : 'Its ' + affectedNotes + ' notes and their attachments will be kept.'}</p>
-          {deleteAlternatives.length > 0 ? <label className="field">Move notes to
-            <select value={deleteSubject.destination} onChange={event => setDeleteSubject({ ...deleteSubject, destination: event.target.value })}>
-              {deleteAlternatives.map(subject => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
-            </select>
-          </label> : <p className="help">They will move to a new subject named <strong>{deleteSubject.subject.name.toLowerCase() === 'unfiled' ? 'General' : 'Unfiled'}</strong>.</p>}
+          {deleteAlternatives.length > 0 ? <div className="field">Move notes to
+            <Select label="Move notes to" value={deleteSubject.destination} onChange={value => setDeleteSubject({ ...deleteSubject, destination: value })}
+              options={deleteAlternatives.map(subject => ({ value: subject.id, label: subject.name, dot: subjectHex[subject.color] }))} />
+          </div> : <p className="help">They will move to a new subject named <strong>{deleteSubject.subject.name.toLowerCase() === 'unfiled' ? 'General' : 'Unfiled'}</strong>.</p>}
         </>}
       </div>
       <footer className="modal-footer">
@@ -961,6 +976,11 @@ export function App() {
     {featurePanel === 'backup' && library && <BackupDialog library={library} onImport={importNotebook} onClose={() => setFeaturePanel(undefined)} />}
     {noteSummary && <NoteSummary noteTitle={titleOf(noteSummary.note)} points={noteSummary.points} onAdd={addSummary} onClose={() => setNoteSummary(undefined)} />}
     {exportOpen && library && <Export notes={library.notes} subjects={subjects} cards={library.cards ?? []} current={note} onClose={() => setExportOpen(false)} />}
+    {settingsOpen && <SettingsDialog counts={{ notes: library?.notes.length ?? 0, subjects: subjects.length, cards: library?.cards?.length ?? 0 }}
+      offline={offline} offlineReady={offlineReady} installed={installed} canInstall={Boolean(installEvent)} updateReady={needRefresh}
+      onInstall={() => void install()} onUpdate={() => void updateServiceWorker(true)}
+      onBackup={() => { setSettingsOpen(false); setFeaturePanel('backup') }} onTrash={() => { setSettingsOpen(false); setFeaturePanel('trash') }}
+      onInfo={page => setInfo(page)} onShortcuts={() => setInfo('shortcuts')} onClose={() => setSettingsOpen(false)} />}
     {info && <InfoDialog page={info} onClose={closeInfo} />}
     {installHelp && <Modal title="Install Snapstack" onClose={() => setInstallHelp(false)}>
       <div className="modal-body install-help"><CircleHelp size={23} /><div><p>On iPhone or iPad, open Snapstack in Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</p>

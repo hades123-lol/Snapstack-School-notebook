@@ -1,17 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, CalendarDays, ChevronDown, FileImage, FileText, Heading, Highlighter, List, ListChecks, Layers, MoreHorizontal, Pin, Plus, RotateCw, ScanLine, ScanText, Search, Sparkles, Tag, Trash2, Type } from 'lucide-react'
-import { longDate, titleOf, type Block, type Note, type ScanBlock, type Subject, type TextBlock, type TextStyle } from './model'
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowDown, ArrowUp, Bold, CalendarDays, ChevronDown, Code2, FileImage, FileText, Heading1, Heading2, Highlighter, Info, Italic, Layers, List, ListChecks, ListOrdered, Minus, MoreHorizontal, Palette, Pin, Plus, Quote, RemoveFormatting, RotateCw, ScanLine, ScanText, Search, Sparkles, Strikethrough, Tag, Trash2, Type, Underline } from 'lucide-react'
+import { fonts, longDate, markColors, textColors, titleOf, type Align, type Block, type FontKey, type Note, type ScanBlock, type Subject, type TextBlock, type TextStyle } from './model'
+import { blockStyle, colorLabels, defaultSize, fontLabels, fontStacks, markHex, numbering, sizeSteps, styleLabels, styleSize, subjectHex, textHex } from './format'
+import { Select } from './ui'
+import { useSettings } from './settings'
 import { ScanTable } from './ScanTable'
 import { readScan } from './storage'
 import { textMatches } from './noteSearch'
 
-const textStyles = [
-  { id: 'text', label: 'Text', icon: Type },
-  { id: 'heading', label: 'Heading', icon: Heading },
-  { id: 'bullet', label: 'Bullet list', icon: List },
-  { id: 'check', label: 'Checklist', icon: ListChecks },
-  { id: 'highlight', label: 'Highlight', icon: Highlighter },
-] as const
+const styleIcons: Record<TextStyle, typeof Type> = {
+  text: Type, heading: Heading1, subheading: Heading2, bullet: List, numbered: ListOrdered, check: ListChecks, highlight: Highlighter,
+  quote: Quote, callout: Info, code: Code2, table: List, divider: Minus,
+}
+const styleChoices: TextStyle[] = ['text', 'heading', 'subheading', 'bullet', 'numbered', 'check', 'highlight', 'quote', 'callout', 'code', 'divider']
+const placeholders: Record<TextStyle, string> = {
+  text: 'Start writing…', heading: 'Heading', subheading: 'Subheading', bullet: 'List item', numbered: 'List item', check: 'To-do item',
+  highlight: 'Something to remember…', quote: 'Quote', callout: 'Tip or reminder…', code: 'Code or formula', table: 'Enter one row per line, with tabs between cells', divider: '',
+}
 
 export function Menu({ label, trigger, children }: { label: string; trigger?: ReactNode; children: ReactNode }) {
   const ref = useRef<HTMLDetailsElement>(null)
@@ -33,7 +38,7 @@ export function Menu({ label, trigger, children }: { label: string; trigger?: Re
   </details>
 }
 
-function useFittedTextarea(text: string, style?: TextStyle) {
+function useFittedTextarea(text: string, style?: TextStyle, ...extra: unknown[]) {
   const ref = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
     const area = ref.current
@@ -53,29 +58,43 @@ function useFittedTextarea(text: string, style?: TextStyle) {
     })
     observer.observe(container)
     return () => observer.disconnect()
-  }, [text, style])
+  }, [text, style, ...extra])
   return ref
 }
 
-function TextEntry({ block, onText, onCheck, onFocus, onContinue }: {
+function TextEntry({ block, number, onText, onCheck, onFocus, onContinue, onToggle }: {
   block: TextBlock
+  number?: number
   onText: (value: string) => void
   onCheck: () => void
   onFocus: () => void
   onContinue: (start: number, end: number) => void
+  onToggle: (key: 'bold' | 'italic' | 'underline') => void
 }) {
-  const ref = useFittedTextarea(block.text, block.style)
-  return <div className={'text-entry type-' + block.style + (block.checked && block.style === 'check' ? ' line-done' : '')}>
+  const settings = useSettings()
+  const ref = useFittedTextarea(block.text, block.style, block.size, block.font, settings.size, settings.font)
+  const css = blockStyle(block, settings)
+  if (block.style === 'divider') return <div className="text-entry type-divider" tabIndex={0} role="separator" aria-label="Divider" data-block={block.id} onFocus={onFocus}><hr /></div>
+  const accent = block.style === 'callout' || block.style === 'quote' || block.style === 'highlight'
+  return <div className={'text-entry type-' + block.style + (block.checked && block.style === 'check' ? ' line-done' : '') + (block.mark ? ' has-mark' : '')}>
     {block.style === 'check' && <input type="checkbox" checked={Boolean(block.checked)} aria-label={'Mark complete: ' + (block.text || 'checklist item')} onChange={onCheck} />}
     {block.style === 'bullet' && <span className="note-bullet" aria-hidden />}
+    {block.style === 'numbered' && <span className="note-number" aria-hidden style={{ color: block.color ? textHex[block.color] : undefined }}>{number ?? 1}.</span>}
+    {block.style === 'callout' && <Info size={18} className="callout-icon" aria-hidden />}
     {block.style === 'table' && <ScanTable text={block.text} />}
     {block.style === 'table' && <span className="table-edit-label">Edit rows · Use tabs between cells</span>}
-    <textarea ref={ref} data-block={block.id} rows={1} aria-label={block.style === 'text' ? 'Note text' : 'Note ' + block.style}
-      placeholder={{ text: 'Start writing…', heading: 'Heading', bullet: 'List item', check: 'To-do item', highlight: 'Something to remember…', table: 'Enter one row per line, with tabs between cells' }[block.style]}
+    <textarea ref={ref} data-block={block.id} rows={1} aria-label={block.style === 'text' ? 'Note text' : 'Note ' + styleLabels[block.style].toLowerCase()}
+      placeholder={placeholders[block.style]} spellCheck={settings.spellcheck}
       value={block.text} onFocus={onFocus} onChange={event => onText(event.target.value)}
+      style={block.style === 'table' ? undefined : (accent && block.mark ? { ...css, background: 'transparent' } : css)}
       onKeyDown={event => {
+        if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+          const key = event.key.toLowerCase()
+          const map = { b: 'bold', i: 'italic', u: 'underline' } as const
+          if (key in map) { event.preventDefault(); onToggle(map[key as keyof typeof map]); return }
+        }
         if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-        if (block.style === 'text' || block.style === 'highlight' || block.style === 'table') return
+        if (['text', 'highlight', 'table', 'quote', 'callout', 'code'].includes(block.style)) return
         event.preventDefault()
         onContinue(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
       }} />
@@ -102,6 +121,70 @@ function ScanThumbnail({ scan }: { scan: ScanBlock }) {
   }, [scan.file])
   return url ? <img src={url} alt={scan.name || 'Scanned page'} loading="lazy" /> :
     <div className="scan-thumbnail-empty"><FileImage size={22} /> {error ? 'Scan unavailable' : 'Opening scan…'}</div>
+}
+
+function Swatches<T extends string>({ label, icon, value, items, hex, onPick, clearLabel }: {
+  label: string; icon: ReactNode; value?: T; items: readonly T[]; hex: Record<T, string>; onPick: (value: T | undefined) => void; clearLabel: string
+}) {
+  return <Menu label={label} trigger={<>{icon}<i className="swatch-current" style={{ background: value ? hex[value] : 'transparent' }} /></>}>
+    <div className="swatch-panel" onClick={event => event.stopPropagation()}>
+      <div className="swatch-grid" role="group" aria-label={label}>
+        {items.map(item => <button key={item} type="button" className={'swatch' + (value === item ? ' on' : '')} style={{ background: hex[item] }}
+          aria-label={colorLabels[item] ?? item} aria-pressed={value === item} title={colorLabels[item] ?? item}
+          onClick={event => { onPick(item); (event.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open') }} />)}
+      </div>
+      <button type="button" className="swatch-clear" onClick={event => { onPick(undefined); (event.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open') }}>{clearLabel}</button>
+    </div>
+  </Menu>
+}
+
+function FormatBar({ block, onStyle, onPatch }: { block?: TextBlock; onStyle: (style: TextStyle) => void; onPatch: (patch: Partial<TextBlock>) => void }) {
+  const settings = useSettings()
+  const off = !block || block.style === 'divider' || block.style === 'table'
+  const fontNow: FontKey = block?.font ?? (block?.style === 'code' ? 'mono' : settings.font)
+  const sizeNow = block?.size ?? (block ? styleSize[block.style] : undefined) ?? settings.size
+  const step = (delta: number) => {
+    const list = [...sizeSteps] as number[]
+    if (!list.includes(sizeNow)) list.push(sizeNow)
+    list.sort((x, y) => x - y)
+    const at = list.indexOf(sizeNow)
+    const next = list[Math.min(list.length - 1, Math.max(0, at + delta))]
+    onPatch({ size: next === defaultSize && !styleSize[block?.style ?? 'text'] ? undefined : next })
+  }
+  const toggle = (key: 'bold' | 'italic' | 'underline' | 'strike') => {
+    const current = key === 'bold' ? block?.bold ?? (block?.style === 'heading' || block?.style === 'subheading') : block?.[key]
+    onPatch({ [key]: !current })
+  }
+  const on = (key: 'bold' | 'italic' | 'underline' | 'strike') => key === 'bold' ? Boolean(block?.bold ?? (block?.style === 'heading' || block?.style === 'subheading')) : Boolean(block?.[key])
+  const aligns: [Align, typeof AlignLeft, string][] = [['left', AlignLeft, 'Align left'], ['center', AlignCenter, 'Align center'], ['right', AlignRight, 'Align right'], ['justify', AlignJustify, 'Justify']]
+  return <div className="format-bar" role="toolbar" aria-label="Text formatting">
+    <Select compact className="fb-style" label="Block style" value={block?.style ?? 'text'} onChange={onStyle}
+      icon={block ? (() => { const Icon = styleIcons[block.style]; return <Icon size={16} /> })() : <Type size={16} />}
+      options={styleChoices.map(id => ({ value: id, label: styleLabels[id], icon: (() => { const Icon = styleIcons[id]; return <Icon size={16} /> })() }))} />
+    <Select compact className="fb-font" label="Font" value={fontNow} onChange={value => onPatch({ font: value === 'sans' && !block?.font ? undefined : value })}
+      options={fonts.map(id => ({ value: id, label: fontLabels[id], style: { fontFamily: fontStacks[id] } }))} />
+    <div className="fb-group fb-size" role="group" aria-label="Text size">
+      <button type="button" disabled={off} aria-label="Smaller text" onClick={() => step(-1)}><Minus size={15} /></button>
+      <output aria-label="Current size">{sizeNow}</output>
+      <button type="button" disabled={off} aria-label="Larger text" onClick={() => step(1)}><Plus size={15} /></button>
+    </div>
+    <div className="fb-group" role="group" aria-label="Text style">
+      <button type="button" disabled={off} aria-pressed={on('bold')} aria-label="Bold" title="Bold (Ctrl+B)" onClick={() => toggle('bold')}><Bold size={16} /></button>
+      <button type="button" disabled={off} aria-pressed={on('italic')} aria-label="Italic" title="Italic (Ctrl+I)" onClick={() => toggle('italic')}><Italic size={16} /></button>
+      <button type="button" disabled={off} aria-pressed={on('underline')} aria-label="Underline" title="Underline (Ctrl+U)" onClick={() => toggle('underline')}><Underline size={16} /></button>
+      <button type="button" disabled={off} aria-pressed={on('strike')} aria-label="Strikethrough" onClick={() => toggle('strike')}><Strikethrough size={16} /></button>
+    </div>
+    <div className={'fb-group fb-swatches' + (off ? ' disabled' : '')}>
+      <Swatches label="Text color" icon={<Palette size={16} />} value={block?.color} items={textColors} hex={textHex} clearLabel="Default color" onPick={color => !off && onPatch({ color })} />
+      <Swatches label="Highlight color" icon={<Highlighter size={16} />} value={block?.mark} items={markColors} hex={markHex} clearLabel="No highlight" onPick={mark => !off && onPatch({ mark })} />
+    </div>
+    <div className="fb-group fb-align" role="group" aria-label="Alignment">
+      {aligns.map(([id, Icon, name]) => <button key={id} type="button" disabled={off} aria-label={name} title={name} aria-pressed={(block?.align ?? 'left') === id}
+        onClick={() => onPatch({ align: id === 'left' ? undefined : id })}><Icon size={16} /></button>)}
+    </div>
+    <button type="button" className="fb-clear" disabled={off} aria-label="Clear formatting" title="Clear formatting"
+      onClick={() => onPatch({ font: undefined, size: undefined, color: undefined, mark: undefined, bold: undefined, italic: undefined, underline: undefined, strike: undefined, align: undefined })}><RemoveFormatting size={16} /></button>
+  </div>
 }
 
 type EditorProps = {
@@ -137,6 +220,7 @@ export function Editor(props: EditorProps) {
   const [tagOpen, setTagOpen] = useState(false)
   const tagInput = useRef<HTMLInputElement>(null)
   const [finding, setFinding] = useState(false)
+  const [fmtOpen, setFmtOpen] = useState(() => !window.matchMedia('(max-width: 600px)').matches)
   const [search, setSearch] = useState('')
   const [matchIndex, setMatchIndex] = useState(-1)
   const findInput = useRef<HTMLInputElement>(null)
@@ -158,7 +242,7 @@ export function Editor(props: EditorProps) {
 
   useEffect(() => { if (finding) findInput.current?.focus() }, [finding])
   const titleInput = useFittedTextarea(note.title)
-  const subject = subjects.find(item => item.id === note.subjectId)
+  const numbers = numbering(note.blocks)
   const selected = note.blocks.find(block => block.id === active)
   const addTag = () => {
     const value = tag.trim()
@@ -174,13 +258,8 @@ export function Editor(props: EditorProps) {
         onChange={event => props.onChange({ title: event.target.value.replace(/[\r\n]+/g, ' ') })} />
       <div className="editor-meta-row">
         <div className="editor-note-details">
-          <div className={'subject-select subject-' + (subject?.color ?? 'violet')}>
-            <span className="subject-dot" />
-            <select aria-label="Note subject" value={note.subjectId} onChange={event => props.onChange({ subjectId: event.target.value })}>
-              {subjects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
-            <ChevronDown size={12} />
-          </div>
+          <Select className="subject-pick" label="Note subject" value={note.subjectId} onChange={value => props.onChange({ subjectId: value })}
+            options={subjects.map(item => ({ value: item.id, label: item.name, dot: subjectHex[item.color] }))} />
           <div className="note-meta"><CalendarDays size={14} /> {longDate(note.updatedAt)}</div>
         </div>
         <div className="button-row editor-actions">
@@ -210,14 +289,17 @@ export function Editor(props: EditorProps) {
         <button className="toolbar-scan" onClick={props.onPictures}><FileImage size={17} /> <span>Add photo</span></button>
         <button className="toolbar-scan" aria-label="Summarize note" onClick={props.onSummarize}><Sparkles size={16} /> <span>Summarize</span></button>
       </div>
-      <Menu label="Format text" trigger={<><Type size={17} /><span>Format</span><ChevronDown size={13} className="format-chevron" /></>}>
-        {textStyles.map(({ id, label, icon: Icon }) => <button key={id} type="button"
-          aria-pressed={selected?.kind === 'text' && selected.style === id}
-          onClick={() => props.onStyle(id)}><Icon size={17} /> {label}</button>)}
-      </Menu>
       <button type="button" className="toolbar-scan" ref={findButton} aria-expanded={finding} onClick={() => finding ? closeFind() : setFinding(true)}>
         <Search size={17} /> Find in note
       </button>
+    </div>
+    <div className={'format-wrap' + (fmtOpen ? ' open' : '')}>
+      <button type="button" className="format-toggle" aria-expanded={fmtOpen} onClick={() => setFmtOpen(open => !open)}>
+        <Type size={17} /> <span>Format text</span> <ChevronDown size={16} className="format-chevron" />
+      </button>
+      {fmtOpen && selected?.kind !== 'text' && <p className="format-hint">Tap a paragraph in your note first, then choose how it looks.</p>}
+      <FormatBar block={selected?.kind === 'text' ? selected : undefined} onStyle={props.onStyle}
+        onPatch={patch => selected?.kind === 'text' && props.onBlock(selected.id, patch)} />
     </div>
     {finding && <form className="note-find" onSubmit={event => { event.preventDefault(); jumpToMatch(1) }}
       onKeyDown={event => { if (event.key === 'Escape') closeFind() }}>
@@ -238,7 +320,7 @@ export function Editor(props: EditorProps) {
     {props.scanMessage && <div className="scan-confirmation" role="status"><ScanText size={15} />{props.scanMessage}</div>}
     <div className="note-content" aria-label={'Contents of ' + titleOf(note)}>
       {note.blocks.map((block, index) => <div key={block.id} className={'note-block' + (block.kind === 'scan' ? ' scan-block' : '') + (active === block.id ? ' active-block' : '')}>
-        {block.kind === 'text' ? <TextEntry block={block} onFocus={() => props.onFocus(block.id)}
+        {block.kind === 'text' ? <TextEntry block={block} number={numbers.get(index)} onToggle={key => props.onBlock(block.id, { [key]: !block[key] })} onFocus={() => props.onFocus(block.id)}
           onText={text => props.onBlock(block.id, { text })} onCheck={() => props.onBlock(block.id, { checked: !block.checked })}
           onContinue={(start, end) => props.onContinue(block, start, end)} /> :
           <figure className="scan-card" onFocus={() => props.onFocus(block.id)}>
@@ -257,7 +339,13 @@ export function Editor(props: EditorProps) {
           <button className="danger-text" onClick={() => props.onRemove(block)}><Trash2 size={15} /> Remove block</button>
         </Menu></div>
       </div>)}
-      <button className="add-block" onClick={() => props.onAdd()}><Plus size={16} /> Add text</button>
+      <div className="add-row">
+        <button className="add-block" onClick={() => props.onAdd()}><Plus size={16} /> Add text</button>
+        <button className="add-chip" onClick={() => props.onAdd('heading')}><Heading1 size={15} /> Heading</button>
+        <button className="add-chip" onClick={() => props.onAdd('check')}><ListChecks size={15} /> Checklist</button>
+        <button className="add-chip" onClick={() => props.onAdd('callout')}><Info size={15} /> Callout</button>
+        <button className="add-chip" onClick={() => props.onAdd('divider')}><Minus size={15} /> Divider</button>
+      </div>
     </div>
   </article>
 }

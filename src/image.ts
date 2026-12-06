@@ -1,5 +1,6 @@
+import { flatten, fromGray, sauvola, stretch, toGray } from './scanPrep'
 export type Point = { x: number; y: number }
-export type Filter = 'original' | 'grayscale' | 'bw'
+export type Filter = 'original' | 'enhance' | 'grayscale' | 'bw'
 
 export const fullPage = (): Point[] => [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }]
 
@@ -94,15 +95,22 @@ export async function processPage(image: HTMLImageElement, rotation: number, poi
         const lower = source[(bottom * width + left) * 4 + channel] * (1 - fx) + source[(bottom * width + right) * 4 + channel] * fx
         pixels.data[i + channel] = upper * (1 - fy) + lower * fy
       }
-      if (filter !== 'original') {
+      if (filter === 'grayscale') {
         const luminance = 0.299 * pixels.data[i] + 0.587 * pixels.data[i + 1] + 0.114 * pixels.data[i + 2]
-        const value = filter === 'bw' ? (luminance >= 165 ? 255 : 0) : luminance
+        const value = luminance
         pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = value
       }
       pixels.data[i + 3] = 255
     }
   }
   target.context.putImageData(pixels, 0, 0)
+  if (filter === 'enhance' || filter === 'bw') {
+    const height = target.surface.height
+    const text = Math.max(10, Math.round(Math.min(target.surface.width, height) / 38))
+    const gray = toGray(target.surface)
+    const flat = stretch(flatten(gray, text))
+    return canvasBlob(fromGray(filter === 'bw' ? sauvola(flat, Math.max(15, text * 2 + 1)) : flat), 0.91)
+  }
   return canvasBlob(target.surface, 0.91)
 }
 

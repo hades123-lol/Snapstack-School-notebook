@@ -1,23 +1,35 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { Check, ChevronDown, X } from 'lucide-react'
 
 export const asset = (file: string) => import.meta.env.BASE_URL + file
 
 export function StartupIntro({ onFinish }: { onFinish: () => void }) {
+  const [leaving, setLeaving] = useState(false)
+  const finish = useCallback(() => setLeaving(true), [])
   useEffect(() => {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const timer = window.setTimeout(onFinish, reduced ? 180 : 840)
-    window.addEventListener('pointerdown', onFinish, { once: true })
-    window.addEventListener('keydown', onFinish, { once: true })
+    const timer = window.setTimeout(finish, reduced ? 240 : 1900)
+    window.addEventListener('pointerdown', finish, { once: true })
+    window.addEventListener('keydown', finish, { once: true })
     return () => {
       window.clearTimeout(timer)
-      window.removeEventListener('pointerdown', onFinish)
-      window.removeEventListener('keydown', onFinish)
+      window.removeEventListener('pointerdown', finish)
+      window.removeEventListener('keydown', finish)
     }
-  }, [onFinish])
-  return <div className="startup-intro" aria-hidden="true">
+  }, [finish])
+  useEffect(() => {
+    if (!leaving) return
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const timer = window.setTimeout(onFinish, reduced ? 0 : 420)
+    return () => window.clearTimeout(timer)
+  }, [leaving, onFinish])
+  return <div className={'startup-intro' + (leaving ? ' leaving' : '')} aria-hidden="true">
+    <div className="startup-glow" />
     <div className="startup-mark"><img src={asset('icon.svg')} alt="" /></div>
     <span className="startup-name">Snapstack</span>
+    <span className="startup-tag">Scan it. Study it. Keep it.</span>
+    <div className="startup-bar"><i /></div>
   </div>
 }
 
@@ -31,10 +43,160 @@ export function Modal({ title, onClose, children, wide = false }: {
     return () => dialog?.close()
   }, [])
   return <dialog ref={ref} className={'modal' + (wide ? ' modal-wide' : '')} aria-label={title}
-    onCancel={event => { event.preventDefault(); onClose() }}>
+    onCancel={event => { event.preventDefault(); onClose() }}
+    onPointerDown={event => { if (event.target === ref.current) onClose() }}>
     <header className="modal-header"><h2>{title}</h2>
       <button type="button" className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={20} /></button>
     </header>
     {children}
   </dialog>
+}
+
+export type SelectOption<T extends string> = { value: T; label: string; hint?: string; dot?: string; icon?: ReactNode; style?: React.CSSProperties; disabled?: boolean }
+
+/**
+ * Glass dropdown that replaces the native <select>. Opens a listbox under the trigger,
+ * flips above when there is no room, and becomes a bottom sheet on narrow screens.
+ */
+export function Select<T extends string>({ value, options, onChange, label, className = '', placeholder, icon, compact = false, disabled = false }: {
+  value: T
+  options: SelectOption<T>[]
+  onChange: (value: T) => void
+  label: string
+  className?: string
+  placeholder?: string
+  icon?: ReactNode
+  compact?: boolean
+  disabled?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const [cursor, setCursor] = useState(0)
+  const [place, setPlace] = useState<{ top?: number; bottom?: number; left: number; width: number; max: number; sheet: boolean }>()
+  const button = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const typed = useRef({ text: '', at: 0 })
+  const listId = useId()
+  const selected = options.find(option => option.value === value)
+
+  const measure = useCallback(() => {
+    const el = button.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const sheet = window.innerWidth < 600
+    const width = Math.max(rect.width, compact ? 190 : 210)
+    const left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8)
+    const below = window.innerHeight - rect.bottom - 12
+    const above = rect.top - 12
+    const flip = below < 220 && above > below
+    setPlace({
+      sheet, left, width,
+      top: flip ? undefined : rect.bottom + 6,
+      bottom: flip ? window.innerHeight - rect.top + 6 : undefined,
+      max: Math.max(160, Math.min(flip ? above : below, 360)),
+    })
+  }, [compact])
+
+  useLayoutEffect(() => { if (open) measure() }, [open, measure])
+  useEffect(() => {
+    if (!open) return
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (!panel.current?.contains(target) && !button.current?.contains(target)) setOpen(false)
+    }
+    const resize = () => measure()
+    const scroll = (event: Event) => { if (!panel.current?.contains(event.target as Node)) setOpen(false) }
+    document.addEventListener('pointerdown', outside)
+    window.addEventListener('resize', resize)
+    window.addEventListener('scroll', scroll, true)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      window.removeEventListener('resize', resize)
+      window.removeEventListener('scroll', scroll, true)
+    }
+  }, [open, measure])
+  useEffect(() => {
+    if (!open || !place) return
+    panel.current?.focus({ preventScroll: true })
+    panel.current?.querySelector('[data-cursor="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [open, place, cursor])
+
+  function show() {
+    setCursor(Math.max(0, options.findIndex(option => option.value === value)))
+    setOpen(true)
+  }
+  function choose(index: number) {
+    const option = options[index]
+    if (!option || option.disabled) return
+    onChange(option.value)
+    setOpen(false)
+    button.current?.focus()
+  }
+  function move(delta: number, from = cursor) {
+    let next = from
+    for (let i = 0; i < options.length; i++) {
+      next = (next + delta + options.length) % options.length
+      if (!options[next].disabled) break
+    }
+    setCursor(next)
+  }
+  function onKey(event: React.KeyboardEvent) {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); button.current?.focus() }
+    else if (event.key === 'ArrowDown') { event.preventDefault(); move(1) }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); move(-1) }
+    else if (event.key === 'Home') { event.preventDefault(); setCursor(0) }
+    else if (event.key === 'End') { event.preventDefault(); setCursor(options.length - 1) }
+    else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); choose(cursor) }
+    else if (event.key === 'Tab') setOpen(false)
+    else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
+      const now = Date.now()
+      typed.current.text = (now - typed.current.at > 700 ? '' : typed.current.text) + event.key.toLowerCase()
+      typed.current.at = now
+      const hit = options.findIndex(option => option.label.toLowerCase().startsWith(typed.current.text))
+      if (hit >= 0) setCursor(hit)
+    }
+  }
+
+  const host = button.current?.closest('dialog') ?? document.body
+  return <>
+    <button ref={button} type="button" className={'select-trigger ' + className + (open ? ' open' : '') + (compact ? ' compact' : '')}
+      aria-label={label} disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined}
+      onClick={() => open ? setOpen(false) : show()}
+      onKeyDown={event => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); show() } }}>
+      {selected?.dot ? <span className="select-dot" style={{ background: selected.dot }} /> : icon}
+      <span className="select-value" style={selected?.style}>{selected?.label ?? placeholder ?? ''}</span>
+      <ChevronDown size={15} className="select-chevron" />
+    </button>
+    {open && place && createPortal(<>
+      {place.sheet && <div className="select-backdrop" onPointerDown={() => setOpen(false)} />}
+      <div ref={panel} id={listId} role="listbox" tabIndex={-1} aria-label={label} className={'select-panel' + (place.sheet ? ' sheet' : '')}
+        aria-activedescendant={listId + '-' + cursor} onKeyDown={onKey}
+        style={place.sheet ? undefined : { top: place.top, bottom: place.bottom, left: place.left, minWidth: place.width, maxHeight: place.max }}>
+        {place.sheet && <div className="select-sheet-title">{label}</div>}
+        {options.map((option, index) => <div key={option.value} id={listId + '-' + index} role="option" aria-selected={option.value === value}
+          aria-disabled={option.disabled || undefined} data-cursor={index === cursor}
+          className={'select-option' + (option.value === value ? ' selected' : '') + (index === cursor ? ' cursor' : '')}
+          onPointerEnter={() => setCursor(index)} onClick={() => choose(index)}>
+          {option.dot ? <span className="select-dot" style={{ background: option.dot }} /> : option.icon}
+          <span className="select-text"><span style={option.style}>{option.label}</span>{option.hint && <small>{option.hint}</small>}</span>
+          {option.value === value && <Check size={16} className="select-check" />}
+        </div>)}
+      </div>
+    </>, host)}
+  </>
+}
+
+export function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (value: boolean) => void; label: string; hint?: string }) {
+  return <label className="setting-row toggle-row">
+    <span className="setting-text"><strong>{label}</strong>{hint && <small>{hint}</small>}</span>
+    <input type="checkbox" role="switch" className="switch" checked={checked} onChange={event => onChange(event.target.checked)} />
+  </label>
+}
+
+export function Segmented<T extends string>({ value, options, onChange, label }: {
+  value: T; options: { value: T; label: string; icon?: ReactNode }[]; onChange: (value: T) => void; label: string
+}) {
+  return <div className="segmented segmented-glass" role="group" aria-label={label}>
+    {options.map(option => <button key={option.value} type="button" aria-pressed={value === option.value}
+      className={value === option.value ? 'selected' : ''} onClick={() => onChange(option.value)}>{option.icon}{option.label}</button>)}
+  </div>
 }

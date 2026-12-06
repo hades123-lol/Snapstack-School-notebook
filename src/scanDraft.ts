@@ -1,8 +1,9 @@
 import type { Filter, Point } from './image'
 import type { ScanPart } from './scanLayout'
+import type { ScanQuality } from './recognize'
 
 export type CropDraft = { prepared: File[]; rotation: number; filter: Filter; points: Point[] }
-export type ReviewDraft = { parts: ScanPart[][]; index: number }
+export type ReviewDraft = { parts: ScanPart[][]; index: number; quality?: (ScanQuality | undefined)[]; tips?: string[][] }
 export type ScanDraft = {
   id: string
   version: string

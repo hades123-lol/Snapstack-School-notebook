@@ -7,6 +7,16 @@
     <meta name="description" content="Keep class notes, paper scans, and PDFs together in Snapstack." />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="apple-touch-icon" href="./icon-192.png" />
+    <script>
+      try {
+        var s = JSON.parse(localStorage.getItem('snapstack:settings') || '{}');
+        var dark = s.theme === 'dark' || (s.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+        var r = document.documentElement;
+        r.dataset.theme = dark ? 'dark' : 'light'; r.dataset.accent = s.accent || 'violet'; r.dataset.glass = s.glass || 'normal';
+        r.style.colorScheme = dark ? 'dark' : 'light';
+        r.style.background = dark ? '#0f0d1a' : '#f3effd';
+      } catch (e) {}
+    </script>
     <title>Snapstack — School notebook</title>
   </head>
   <body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>

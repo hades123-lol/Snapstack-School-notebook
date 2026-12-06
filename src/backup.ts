@@ -1,4 +1,4 @@
-import { colors, id, type Block, type Flashcard, type Library, type Note, type Subject, type TrashedNote } from './model'
+import { colors, fonts, markColors, textColors, id, type Block, type Flashcard, type Library, type Note, type Subject, type TrashedNote } from './model'
 import { discardScans, readScan, saveScan } from './storage'
 
 export const backupLimit = 96 * 1024 * 1024
@@ -16,9 +16,17 @@ function list<T>(value: unknown, check: (item: unknown) => item is T): value is 
 function isBlock(value: unknown): value is Block {
   if (!isObject(value) || !isString(value.id)) return false
   if (value.kind === 'scan') return isString(value.file) && isString(value.name)
-  return value.kind === 'text' && isString(value.text) && ['text', 'heading', 'bullet', 'check', 'highlight', 'table'].includes(String(value.style))
-    && (value.checked === undefined || typeof value.checked === 'boolean')
+  const flag = (key: string) => value[key] === undefined || typeof value[key] === 'boolean'
+  return value.kind === 'text' && isString(value.text)
+    && ['text', 'heading', 'subheading', 'bullet', 'numbered', 'check', 'highlight', 'quote', 'callout', 'code', 'table', 'divider'].includes(String(value.style))
+    && flag('checked') && flag('bold') && flag('italic') && flag('underline') && flag('strike')
     && (value.generated === undefined || value.generated === 'summary')
+    && (value.font === undefined || fonts.some(font => font === value.font))
+    && (value.color === undefined || textColors.some(color => color === value.color))
+    && (value.mark === undefined || markColors.some(color => color === value.mark))
+    && (value.align === undefined || ['left', 'center', 'right', 'justify'].includes(String(value.align)))
+    && (value.size === undefined || (typeof value.size === 'number' && value.size >= 8 && value.size <= 96))
+    && (value.num === undefined || (typeof value.num === 'number' && Number.isInteger(value.num) && value.num >= 0))
 }
 function isSubject(value: unknown): value is Subject {
   return isObject(value) && isString(value.id) && isString(value.name)
@@ -32,6 +40,9 @@ function isCard(value: unknown): value is Flashcard {
   return isObject(value) && isString(value.id) && isString(value.noteId) && isString(value.prompt) && isString(value.answer)
     && isTime(value.dueAt) && isTime(value.reviewedAt) && typeof value.streak === 'number'
     && Number.isInteger(value.streak) && value.streak >= 0
+    && (value.kind === undefined || ['basic', 'cloze', 'choice', 'identify', 'truefalse'].includes(String(value.kind)))
+    && (value.choices === undefined || (Array.isArray(value.choices) && value.choices.length <= 8 && value.choices.every(isString)))
+    && (value.hint === undefined || isString(value.hint))
 }
 function isTrash(value: unknown): value is TrashedNote {
   return isObject(value) && isNote(value.note) && isTime(value.deletedAt)

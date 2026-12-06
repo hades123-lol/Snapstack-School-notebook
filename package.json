@@ -11,11 +11,18 @@
     "prebuild": "node scripts/prepare-ocr.mjs && node scripts/prepare-paddle.mjs"
   },
   "dependencies": {
+    "@fontsource/caveat": "^5.3.0",
     "@fontsource/inter": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource/lora": "^5.3.0",
+    "@fontsource/nunito": "^5.3.0",
     "@paddleocr/paddleocr-js": "0.4.2",
     "@tesseract.js-data/eng": "^1.0.0",
+    "@types/nspell": "^2.1.6",
+    "dictionary-en": "^4.0.0",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.87.0",
+    "nspell": "^2.1.5",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

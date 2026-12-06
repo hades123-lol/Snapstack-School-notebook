@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, Crop, ImagePlus, ScanLine, ChevronDown, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
+import { Camera, Crop, ImagePlus, Lightbulb, ScanLine, ChevronDown, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
 import { groupScanParts, partsToText, type ScanPart } from './scanLayout'
-import { recognizePhotos, type TextResult } from './recognize'
+import { recognizePhotos, type ScanQuality, type TextResult } from './recognize'
 import { Scanner } from './Scanner'
 import type { ReviewDraft } from './scanDraft'
 import { ScanTable } from './ScanTable'
 import { advancedScanReady, readAdvancedScan, type AdvancedScanProgress } from './advancedScan'
-import { Modal } from './ui'
+import { Modal, Select } from './ui'
 
 export function ScanSource({ photo, name }: { photo?: Blob; name: string }) {
   const [url, setUrl] = useState('')
@@ -46,8 +46,10 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
   const [index, setIndex] = useState(initial.index)
   const [drafts, setDrafts] = useState(initial.parts)
   const [photos, setPhotos] = useState(files)
+  const [quality, setQuality] = useState(initial.quality ?? [])
+  const [tips, setTips] = useState(initial.tips ?? [])
   const [adjust, setAdjust] = useState<File[]>()
-  const [candidate, setCandidate] = useState<{ photo: File; parts: ScanPart[]; advanced?: boolean }>()
+  const [candidate, setCandidate] = useState<{ photo: File; parts: ScanPart[]; advanced?: boolean; quality?: ScanQuality; tips?: string[] }>()
   const [status, setStatus] = useState('')
   const [reading, setReading] = useState(false)
   const [progress, setProgress] = useState<AdvancedScanProgress>()
@@ -126,7 +128,7 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
         setStatus('Could not find aligned rows and columns. Your current text is still here.')
         return
       }
-      if (result?.parts.length) setCandidate({ photo: source, parts: result.parts })
+      if (result?.parts.length) setCandidate({ photo: source, parts: result.parts, quality: result.quality, tips: result.tips })
       else setStatus('No readable text this time. Your current text is still here.')
     } catch {
       if (!controller.signal.aborted) setStatus('This photo could not be read. Your current text is still here.')
@@ -139,14 +141,21 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
     setIndex(next)
     setStatus('')
     setAdvancedMessage('')
-    onChange(photos, { parts: drafts, index: next })
+    onChange(photos, { parts: drafts, index: next, quality, tips })
   }
-  function update(parts: ScanPart[], replacement?: File) {
+  function update(parts: ScanPart[], replacement?: File, info?: { quality?: ScanQuality; tips?: string[] }) {
+    let nextQuality = quality, nextTips = tips
+    if (info) {
+      nextQuality = drafts.map((_, i) => i === index ? info.quality : quality[i])
+      nextTips = drafts.map((_, i) => i === index ? info.tips ?? [] : tips[i] ?? [])
+      setQuality(nextQuality)
+      setTips(nextTips)
+    }
     const text = drafts.map((page, i) => i === index ? parts : page)
     const nextPhotos = replacement ? photos.map((item, i) => i === index ? replacement : item) : photos
     setDrafts(text)
     setPhotos(nextPhotos)
-    onChange(nextPhotos, { parts: text, index })
+    onChange(nextPhotos, { parts: text, index, quality: nextQuality, tips: nextTips })
   }
   const pages = drafts.flatMap((draft, position) => {
     const parts = groupScanParts(draft.flatMap(block => block.text.trim() ? [{ ...block, text: block.style === 'table' ? block.text : block.text.trim() }] : []))
@@ -198,7 +207,7 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
         <div className="button-row">
           <button className="button secondary" onClick={() => setCandidate(undefined)}>Keep current text</button>
           <button className="button primary" onClick={() => {
-            update(candidate.parts, candidate.photo)
+            update(candidate.parts, candidate.photo, { quality: candidate.quality, tips: candidate.tips })
             setCandidate(undefined)
             setStatus('Text replaced for this photo.')
           }}>Use new text</button>
@@ -232,14 +241,20 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
         <div className="review-fields">
           <h3>Current text</h3>
           <p className="help">Check the text against the photo and edit it before saving.</p>
+          {quality[index] && <div className={'scan-quality q-' + quality[index]} role="status">
+            <strong>{quality[index] === 'good' ? 'Clear read' : quality[index] === 'fair' ? 'Mostly clear' : 'Hard to read'}</strong>
+            {!!tips[index]?.length && <ul>{tips[index].map(tip => <li key={tip}><Lightbulb size={14} aria-hidden="true" />{tip}</li>)}</ul>}
+          </div>}
           {((reading && !progress) || status) && <p className="help" role="status">{reading ? 'Reading this photo…' : status}</p>}
           {!draft.length && <p className="help">No readable text. You can type it in using Add text.</p>}
           {draft.map((part, partIndex) => <div className="review-part" key={partIndex}>
             <div className="review-part-tools">
-              <select aria-label={'Format for text ' + (partIndex + 1)} value={part.style}
-                onChange={event => update(draft.map((item, i) => i === partIndex ? { ...item, style: event.target.value as ScanPart['style'] } : item))}>
-                <option value="text">Text</option><option value="heading">Heading</option><option value="bullet">Bullet</option><option value="table">Table</option>
-              </select>
+              <Select compact label={'Format for text ' + (partIndex + 1)} value={part.style}
+                onChange={value => update(draft.map((item, i) => i === partIndex ? { ...item, style: value } : item))}
+                options={[
+                  { value: 'text', label: 'Text' }, { value: 'heading', label: 'Heading' }, { value: 'subheading', label: 'Subheading' },
+                  { value: 'bullet', label: 'Bullet' }, { value: 'numbered', label: 'Numbered' }, { value: 'check', label: 'Checklist' }, { value: 'table', label: 'Table' },
+                ]} />
               <button className="icon-button" aria-label={'Remove text ' + (partIndex + 1)} onClick={() => update(draft.filter((_, i) => i !== partIndex))}><X size={15} /></button>
             </div>
             {!!part.checks?.length && <p className="ocr-check">Check against the photo <strong>{[...new Set(part.checks)].join(', ')}</strong></p>}

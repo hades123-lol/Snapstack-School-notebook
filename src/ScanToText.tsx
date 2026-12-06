@@ -20,7 +20,7 @@ export function ScanToText({ files, lecture = false, newNote = false, autoAdd = 
   const [progress, setProgress] = useState<number>()
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const checkpoint = useEffectEvent((results: TextResult[]) => onReview(files, { parts: results.map(result => result.parts), index: 0 }))
+  const checkpoint = useEffectEvent((results: TextResult[]) => onReview(files, { parts: results.map(result => result.parts), index: 0, quality: results.map(result => result.quality), tips: results.map(result => result.tips ?? []) }))
 
   const addReadText = useEffectEvent((results: TextResult[]) => onInsert(results))
 
