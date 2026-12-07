@@ -58,7 +58,11 @@ function useFittedTextarea(text: string, style?: TextStyle, ...extra: unknown[])
       fit()
     })
     observer.observe(container)
-    return () => observer.disconnect()
+    // A web font that finishes loading after the first measure changes the line breaks, so measure again.
+    const fonts = document.fonts
+    fonts?.addEventListener?.('loadingdone', fit)
+    void fonts?.ready.then(fit)
+    return () => { observer.disconnect(); fonts?.removeEventListener?.('loadingdone', fit) }
   }, [text, style, ...extra])
   return ref
 }

@@ -64,7 +64,7 @@ export function blockStyle(block: TextBlock, base: { font?: FontKey; size?: numb
   const lines = [block.underline && 'underline', block.strike && 'line-through'].filter(Boolean)
   if (lines.length) css.textDecoration = lines.join(' ')
   if (block.color) css.color = textHex[block.color]
-  if (block.mark) css.background = markHex[block.mark]
+  if (block.mark) { css.background = markHex[block.mark]; if (!block.color) css.color = '#1c1e22' }
   return css as CSSProperties
 }
 
