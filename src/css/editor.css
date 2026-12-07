@@ -1,8 +1,8 @@
 /* Editor, format bar, blocks, scans, crop, review. */
-.editor-column { min-width: 0; min-height: calc(100dvh - var(--sticky-offset) - var(--frame)); padding: 0 var(--gutter); border-radius: var(--radius); }
+.editor-column { min-width: 0; min-height: calc(100dvh - 124px); padding: 0 var(--gutter); }
 .editor-panel { width: 100%; max-width: var(--reading-width); min-width: 0; margin: 0 auto; }
 .editor-heading { position: relative; z-index: 3; padding-top: clamp(20px, 3vw, 34px); animation: note-appear var(--motion-panel) var(--motion-ease) backwards; }
-.note-title { display: block; width: 100%; min-height: 1.19em; margin: 0 0 10px; padding: 0; border: 0; border-radius: 2px; overflow: hidden; resize: none; background: transparent; color: var(--ink); font-size: clamp(2rem, 3.4vw, 3.1rem); font-weight: 800; letter-spacing: -.045em; line-height: 1.16; overflow-wrap: anywhere; }
+.note-title { display: block; width: 100%; min-height: 1.19em; margin: 0 0 10px; padding: 0; border: 0; border-radius: 2px; overflow: hidden; resize: none; background: transparent; color: var(--ink); font: 400 clamp(2.5rem, 4vw, 3.8rem)/1.04 var(--serif); letter-spacing: -.01em; overflow-wrap: anywhere; }
 .note-title:focus-visible { outline: none; }
 .editor-meta-row, .editor-note-details { display: flex; align-items: center; gap: 8px; }
 .editor-meta-row { justify-content: space-between; }
@@ -53,7 +53,7 @@
 
 /* Blocks */
 .note-content { min-width: 0; padding: 18px 0 56px; animation: note-appear var(--motion-panel) var(--motion-ease) backwards; }
-.note-content [data-block] { scroll-margin-top: calc(var(--sticky-offset) + 20px); scroll-margin-bottom: 22px; }
+.note-content [data-block] { scroll-margin-top: 120px; scroll-margin-bottom: 22px; }
 .note-block { position: relative; min-width: 0; margin: 2px 0 6px; }
 .text-entry { position: relative; display: flex; align-items: start; gap: 11px; min-width: 0; padding-right: 34px; border-radius: 10px; }
 .text-entry textarea { display: block; width: 100%; min-width: 0; min-height: 30px; padding: 3px 0; overflow: hidden; resize: none; border: 0; background: transparent; color: var(--ink); font-size: 16px; line-height: 1.68; border-radius: 6px; }

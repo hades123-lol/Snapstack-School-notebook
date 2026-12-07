@@ -49,7 +49,6 @@ export function StudyPacks({ library, current, onClose, onImport }: {
         <button className="button secondary" disabled={!!busy} aria-pressed={tab === 'import'} onClick={() => { setTab('import'); setError(''); setFeedback('') }}>Import pack</button>
       </div>
       {tab === 'create' ? <>
-        <p className="help">Choose the notes to send. Their flashcards are included. Your review progress stays on this device.</p>
         <fieldset className="export-notes pack-notes"><legend>Notes to include</legend>
           {library.notes.map(note => <label key={note.id}>
             <input type="checkbox" disabled={!!busy} checked={selected.has(note.id)} onChange={event => {
@@ -67,7 +66,6 @@ export function StudyPacks({ library, current, onClose, onImport }: {
           onChange={event => { setPhotos(event.target.checked); setOutgoing(undefined) }} /> Include attached photos</label>
         <p className="pack-count" role="status">{details(contents)}</p>
       </> : <>
-        <p className="help">Import a study pack to add copies of the notes and start a fresh flashcard review.</p>
         <label className="field">Choose study pack<input type="file" accept=".json,application/json" disabled={!!busy} onChange={event => {
           const file = event.currentTarget.files?.[0]
           event.currentTarget.value = ''

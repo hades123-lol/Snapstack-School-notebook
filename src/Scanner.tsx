@@ -1,8 +1,9 @@
 import { useEffect, useEffectEvent, useRef, useState, type PointerEvent } from 'react'
-import { Camera, Check, Crop, ImagePlus, RotateCcw, RotateCw, ScanLine, Wand2 } from 'lucide-react'
+import { Camera, Check, ChevronDown, Crop, ImagePlus, RotateCcw, RotateCw, ScanLine, Wand2, WifiOff } from 'lucide-react'
 import { drawRotated, fullPage, loadImage, processPage, type Filter, type Point } from './image'
 import type { CropDraft } from './scanDraft'
-import { Modal } from './ui'
+import { Modal, ScanSteps } from './ui'
+import { getScanMode, setScanMode, type ScanMode } from './scanMode'
 import { inkBounds } from './scanPrep'
 import { getSettings } from './settings'
 
@@ -12,11 +13,9 @@ export function ScanPicker({ onClose, onFiles, single, toText, newNote = false, 
   const camera = useRef<HTMLInputElement>(null)
   const gallery = useRef<HTMLInputElement>(null)
   const [review, setReview] = useState(() => getSettings().reviewScan)
-  return <Modal title={single ? 'Replace scanned page' : toText ? 'Scan to text' : 'Add pictures'} onClose={onClose}>
+  return <Modal title={single ? 'Replace scanned page' : toText ? 'Scan' : 'Add pictures'} onClose={onClose}>
     <div className="modal-body">
-      <p className="help">{toText
-        ? newNote ? 'Crop a photo, then turn it into editable text in a new note.' : 'Crop a photo, then turn it into editable text in this note.'
-        : 'Take a picture or choose images to attach to your note.'}</p>
+      {toText && <ScanSteps step={1} />}
       <div className="choice-grid">
         <button className="choice-button" onClick={() => camera.current?.click()}><Camera size={23} /> Take a photo</button>
         <button className="choice-button" onClick={() => gallery.current?.click()}><ImagePlus size={23} /> Choose images</button>
@@ -85,6 +84,7 @@ export function Scanner({ files, onPage, onClose, onPrepared, crop, onCrop, clos
     if (rect) move(corner, (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height)
   }
   const [fitNote, setFitNote] = useState('')
+  const [mode, setMode] = useState<ScanMode>(getScanMode)
   const autoFit = () => {
     const surface = view.current
     const box = surface && inkBounds(surface)
@@ -139,10 +139,10 @@ export function Scanner({ files, onPage, onClose, onPrepared, crop, onCrop, clos
       setBusy(false)
     }
   }
-  return <Modal title={onPrepared ? 'Crop before scanning' : correcting ? 'Crop or rotate photo' : replacing ? 'Edit scanned page' : 'Adjust scan'} onClose={() => { if (!busy) close() }} wide>
+  return <Modal title={onPrepared ? 'Scan' : correcting ? 'Crop or rotate photo' : replacing ? 'Edit scanned page' : 'Adjust scan'} onClose={() => { if (!busy) close() }} wide>
     <div className="modal-body scanner-body">
+      {onPrepared && <ScanSteps step={2} />}
       <div className="scan-meta"><ScanLine size={15} /> Page {index + 1} of {files.length}<span>{file.name}</span></div>
-      {onPrepared && <p className="help">Drag the four corners around the text you want to read.</p>}
       <div className="crop-stage">
         {image ? <div className="crop-bounds" ref={bounds}>
           <canvas ref={view} className={'crop-image filter-' + filter} aria-label="Scan preview" />
@@ -161,6 +161,15 @@ export function Scanner({ files, onPage, onClose, onPrepared, crop, onCrop, clos
             }} />)}
         </div> : <p>{error ? 'Preview unavailable' : 'Opening image…'}</p>}
       </div>
+      {onPrepared && <>
+        <div className="segmented scan-mode" role="radiogroup" aria-label="What to read">
+          {(['auto', 'text', 'table'] as const).map(value => <button key={value} type="button" role="radio" aria-checked={mode === value}
+            className={mode === value ? 'selected' : ''} onClick={() => { setMode(value); setScanMode(value) }}>{{ auto: 'Auto', text: 'Text', table: 'Table' }[value]}</button>)}
+        </div>
+        <p className="scan-offline"><WifiOff size={14} /> Works offline</p>
+      </>}
+      <details className={'scan-tools' + (onPrepared ? '' : ' always')} open={!onPrepared}>
+        {onPrepared && <summary>Adjust photo <ChevronDown size={16} aria-hidden="true" /></summary>}
       <div className="scan-options">
         <div className="segmented" aria-label="Image filter">
           {(['original', 'enhance', 'grayscale', 'bw'] as const).map(value => <button key={value} type="button" aria-pressed={filter === value}
@@ -175,12 +184,12 @@ export function Scanner({ files, onPage, onClose, onPrepared, crop, onCrop, clos
           <button className="icon-button bordered" title="Reset crop" aria-label="Reset crop" onClick={() => setPoints(fullPage())}><Crop size={17} /></button>
         </div>
       </div>
+      </details>
       {onPrepared && index < files.length - 1 && <button type="button" className="scan-use-originals" disabled={busy}
         onClick={() => onPrepared([...prepared, ...files.slice(index)])}>
         {index === 0 ? 'Scan all original photos' : 'Scan remaining original photos'}
       </button>}
       {fitNote && <p className="help" role="status">{fitNote}</p>}
-      {!onPrepared && <p className="help">Drag the corner handles to crop and straighten the page.</p>}
       {error && <p className="error-message" role="alert">{error}</p>}
     </div>
     <footer className="modal-footer">
@@ -190,7 +199,7 @@ export function Scanner({ files, onPage, onClose, onPrepared, crop, onCrop, clos
           <button className="button secondary" disabled={busy} onClick={() => preparePage(file)}>Use original</button>
         </div>
         <button className="button primary" disabled={!image || busy} onClick={save}><Crop size={16} />
-          {busy ? 'Preparing photo…' : index === files.length - 1 ? 'Crop and scan' : 'Apply crop'}
+          {busy ? 'Preparing photo…' : index === files.length - 1 ? 'Read text' : 'Apply crop'}
         </button>
       </> : <>
       <button className="button secondary" disabled={busy} onClick={next}>{files.length > 1 ? 'Skip page' : 'Cancel'}</button>

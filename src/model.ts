@@ -71,9 +71,22 @@ export function longDate(timestamp: number) {
   return new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric', year: 'numeric' }).format(timestamp)
 }
 
+/** A short line for the notes list that says what kind of content is inside, not just its first characters. */
 export function excerpt(note: Note) {
-  return note.blocks.find((block): block is TextBlock => block.kind === 'text' && Boolean(block.text.trim()))?.text
-    || (note.blocks.some(block => block.kind === 'scan') ? 'Scanned pages' : 'Empty note')
+  const texts = note.blocks.filter((block): block is TextBlock => block.kind === 'text' && Boolean(block.text.trim()) && block.style !== 'divider')
+  const first = texts.find(block => block.style !== 'heading' && block.style !== 'subheading') ?? texts[0]
+  if (!first) return note.blocks.some(block => block.kind === 'scan') ? 'Scanned pages' : 'Empty note'
+  if (first.style === 'table') {
+    const rows = first.text.split('\n').filter(row => row.trim())
+    const head = rows[0].split('\t').map(cell => cell.trim()).filter(Boolean).slice(0, 4).join(', ')
+    return `Table · ${rows.length} ${rows.length === 1 ? 'row' : 'rows'}${head ? ' · ' + head : ''}`
+  }
+  if (first.style === 'bullet' || first.style === 'numbered' || first.style === 'check') {
+    const run: TextBlock[] = []
+    for (const block of texts.slice(texts.indexOf(first))) { if (block.style !== first.style) break; run.push(block) }
+    return `${run.length} ${run.length === 1 ? 'item' : 'items'} · ${run.slice(0, 3).map(block => block.text.trim()).join(', ')}`
+  }
+  return first.text
 }
 
 

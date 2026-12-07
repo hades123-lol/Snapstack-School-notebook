@@ -101,3 +101,11 @@ export function repairWord(speller: Speller, token: string, confidence: number):
   if (scored[1] && scored[1].cost - best.cost < .15 && scored[1].cost <= limit) return
   return matchCase(token, best.word)
 }
+
+/** Up to three likely readings for a word the scanner was unsure about, nearest first. */
+export function suggestWords(speller: Speller, token: string): string[] {
+  const lower = token.toLowerCase()
+  const found = speller.suggest(lower).filter(word => /^[\p{L}'-]+$/u.test(word) && word.toLowerCase() !== lower && Math.abs(word.length - token.length) <= 3)
+  return found.map(word => ({ word, cost: ocrDistance(token, word) })).sort((a, b) => a.cost - b.cost).slice(0, 3)
+    .map(({ word }) => matchCase(token, word))
+}

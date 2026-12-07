@@ -293,6 +293,15 @@ export function Editor(props: EditorProps) {
         <Search size={17} /> Find in note
       </button>
     </div>
+    <div className="mobile-tools" role="toolbar" aria-label="Note tools">
+      <button type="button" aria-pressed={fmtOpen} aria-label="Format text" className={fmtOpen ? 'on' : ''} onClick={() => setFmtOpen(open => !open)}><Type size={21} /></button>
+      <button type="button" aria-label="Bulleted list" className={selected?.kind === 'text' && selected.style === 'bullet' ? 'on' : ''} onClick={() => props.onStyle(selected?.kind === 'text' && selected.style === 'bullet' ? 'text' : 'bullet')}><List size={21} /></button>
+      <button type="button" aria-label="Checklist" className={selected?.kind === 'text' && selected.style === 'check' ? 'on' : ''} onClick={() => props.onStyle(selected?.kind === 'text' && selected.style === 'check' ? 'text' : 'check')}><ListChecks size={21} /></button>
+      <button type="button" aria-label="Scan to text" onClick={props.onScan}><ScanText size={21} /></button>
+      <button type="button" aria-label="Add photo" onClick={props.onPictures}><FileImage size={21} /></button>
+      <button type="button" aria-label="Summarize note" onClick={props.onSummarize}><Sparkles size={21} /></button>
+      <button type="button" aria-label="Find in note" aria-pressed={finding} className={finding ? 'on' : ''} onClick={() => finding ? closeFind() : setFinding(true)}><Search size={21} /></button>
+    </div>
     <div className={'format-wrap' + (fmtOpen ? ' open' : '')}>
       <button type="button" className="format-toggle" aria-expanded={fmtOpen} onClick={() => setFmtOpen(open => !open)}>
         <Type size={17} /> <span>Format text</span> <ChevronDown size={16} className="format-chevron" />

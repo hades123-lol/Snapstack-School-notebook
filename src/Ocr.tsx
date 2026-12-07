@@ -37,7 +37,6 @@ export function Ocr({ scan, onClose, onInsert }: { scan: ScanBlock; onClose: () 
   }, [scan.file])
   return <Modal title="Read text from scan" onClose={onClose} wide>
     <div className="modal-body">
-      <p className="help">Review the text before using it. Text recognition works best on clear, printed English.</p>
       {error ? <p className="error-message" role="alert">{error}</p> : result === undefined ?
         <div className="loading-result" role="status"><ScanText size={22} />{status}</div> :
         <div className="review-columns">

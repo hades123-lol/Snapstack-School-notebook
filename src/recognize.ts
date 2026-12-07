@@ -2,6 +2,7 @@ import type { Page } from 'tesseract.js'
 import { drawRotated, loadImage } from './image'
 import { organizePage, partsToText, setLexicon, type ScanPart } from './scanLayout'
 import { removeTableRules } from './scanRules'
+import { recoverCells, recoverMarkers } from './scanMarkers'
 import { pageWords } from './ocrCleanup'
 import type { ScanLine, ScanPage } from './scanGeometry'
 import { blur, flatten, fromGray, invert, isDarkPage, rotateCanvas, scaleCanvas, skewAngle, stretch, toGray, unevenness, type Gray } from './scanPrep'
@@ -187,6 +188,33 @@ export async function recognizePhotos(files: Blob[], options: {
       const tableCells = (parts: ScanPart[]) => parts.reduce((total, part) =>
         part.style === 'table' ? total + part.text.split(/[\t\n]/u).filter(Boolean).length : total, 0)
       const others = (chosen: Page) => readings.filter(reading => reading !== chosen)
+      if (!forceTable && !ruled) {
+        try {
+          const marked = await recoverMarkers(page as unknown as ScanPage, dark ? invert(gray) : gray, async crop => {
+            await Promise.race([worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_LINE, tessedit_char_whitelist: '0123456789.)' }), fatal])
+            try {
+              return (await Promise.race([worker.recognize(crop), fatal])).data.text
+            } finally {
+              await Promise.race([worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: PSM.AUTO }), fatal])
+              currentMode = PSM.AUTO
+            }
+          })
+          void marked
+        } catch (problem) { if (signal.aborted) throw problem }
+      }
+      if (!ruled) {
+        try {
+          await recoverCells(page as unknown as ScanPage, dark ? invert(gray) : gray, forceTable, async (crop, numeric) => {
+            await Promise.race([worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_LINE, tessedit_char_whitelist: numeric ? '0123456789.,-+%' : '' }), fatal])
+            try {
+              return (await Promise.race([worker.recognize(crop), fatal])).data.text
+            } finally {
+              await Promise.race([worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: PSM.AUTO }), fatal])
+              currentMode = PSM.AUTO
+            }
+          })
+        } catch (problem) { if (signal.aborted) throw problem }
+      }
       let parts = organizePage(page, others(page), forceTable || ruled, speller)
       for (const alternate of others(page)) {
         if (quality(alternate, speller) < quality(page, speller) - 12) continue

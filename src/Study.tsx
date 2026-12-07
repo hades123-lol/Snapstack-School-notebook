@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BookOpenCheck, Check, Flame, Lightbulb, Plus, RotateCcw, Sparkles, Target, Trash2, X } from 'lucide-react'
+import { BookOpenCheck, CalendarCheck, Check, ChevronLeft, ChevronRight, Flame, Layers, Lightbulb, Plus, Sparkles, Trash2, X } from 'lucide-react'
 import { id, titleOf, type Flashcard, type Note, type Subject } from './model'
 import { Modal, Select } from './ui'
 import { kindLabels } from './autoCards'
@@ -7,10 +7,32 @@ import { buildQuestion, hintFor, judge, modeLabels, shuffled, type StudyMode } f
 import { useSettings } from './settings'
 
 const intervals = [1, 3, 7, 14, 30]
-export function gradeCard(card: Flashcard, remembered: boolean, now = Date.now()): Flashcard {
-  if (!remembered) return { ...card, streak: 0, dueAt: now, reviewedAt: now }
-  const days = intervals[Math.min(card.streak, intervals.length - 1)]
-  return { ...card, streak: card.streak + 1, dueAt: now + days * 86_400_000, reviewedAt: now }
+export type Rating = 'again' | 'hard' | 'good' | 'easy'
+export const ratings: { id: Rating; label: string }[] = [
+  { id: 'again', label: 'Again' }, { id: 'hard', label: 'Hard' }, { id: 'good', label: 'Good' }, { id: 'easy', label: 'Easy' },
+]
+const spacing = (streak: number) => intervals[Math.min(streak, intervals.length - 1)]
+/** Days until the card returns for a rating; 0 means it comes back in this session. */
+export function nextDays(card: Flashcard, rating: Rating): number {
+  if (rating === 'again') return 0
+  if (rating === 'hard') return Math.max(1, Math.round(spacing(card.streak) / 2))
+  if (rating === 'good') return spacing(card.streak)
+  return spacing(card.streak + 1)
+}
+export function intervalLabel(days: number): string {
+  if (days <= 0) return 'Today'
+  if (days === 1) return '1 day'
+  if (days < 7) return days + ' days'
+  if (days < 30) { const weeks = Math.round(days / 7); return weeks + (weeks === 1 ? ' week' : ' weeks') }
+  const months = Math.round(days / 30)
+  return months + (months === 1 ? ' month' : ' months')
+}
+export function gradeCard(card: Flashcard, rating: Rating | boolean, now = Date.now()): Flashcard {
+  const r: Rating = typeof rating === 'boolean' ? (rating ? 'good' : 'again') : rating
+  if (r === 'again') return { ...card, streak: 0, dueAt: now, reviewedAt: now }
+  const days = nextDays(card, r)
+  const streak = r === 'hard' ? card.streak : r === 'good' ? card.streak + 1 : card.streak + 2
+  return { ...card, streak, dueAt: now + days * 86_400_000, reviewedAt: now }
 }
 
 export function FlashcardEditor({ note, source, selection, onSave, onClose }: {
@@ -90,6 +112,28 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
   const due = scoped.filter(card => card.dueAt <= Date.now())
     .sort((a, b) => a.dueAt - b.dueAt || a.reviewedAt - b.reviewedAt)
   const missed = due.filter(card => card.reviewedAt > 0 && card.streak === 0)
+  const upcoming = useMemo(() => {
+    const today = startOfToday()
+    const groups = new Map<number, number>()
+    for (const card of scoped) {
+      if (card.dueAt <= Date.now()) continue
+      const day = Math.max(1, Math.round((new Date(card.dueAt).setHours(0, 0, 0, 0) - today) / 86_400_000))
+      groups.set(day, (groups.get(day) ?? 0) + 1)
+    }
+    return [...groups.entries()].sort((a, b) => a[0] - b[0]).slice(0, 3)
+      .map(([day, count]) => ({ label: day === 1 ? 'Tomorrow' : 'In ' + intervalLabel(day), count }))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scoped.map(card => card.id + card.dueAt).join()])
+  const decks = useMemo(() => {
+    const byNote = new Map<string, Flashcard[]>()
+    for (const card of available) byNote.set(card.noteId, [...(byNote.get(card.noteId) ?? []), card])
+    return [...byNote.entries()].flatMap(([noteId, list]) => {
+      const entry = notesById.get(noteId)
+      if (!entry) return []
+      return [{ note: entry, cards: list, due: list.filter(card => card.dueAt <= Date.now()), color: subjects.find(item => item.id === entry.subjectId)?.color }]
+    }).sort((a, b) => b.due.length - a.due.length || titleOf(a.note).localeCompare(titleOf(b.note)))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [available.map(card => card.id + card.dueAt).join(), notes.map(entry => entry.id + entry.title).join()])
   const reviewedToday = available.filter(card => card.reviewedAt >= startOfToday()).length
   const goal = Math.max(1, settings.dailyGoal)
   const item = session?.queue[session.index]
@@ -98,6 +142,11 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
     ? buildQuestion(active, available, session.mode, session.key + ':' + session.index) : undefined,
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [session?.key, session?.index, session?.mode, item?.id, active?.id])
+
+  useEffect(() => {
+    document.body.classList.toggle('in-review', !!session)
+    return () => document.body.classList.remove('in-review')
+  }, [session])
 
   useEffect(() => {
     prompt.current?.focus({ preventScroll: true })
@@ -120,9 +169,10 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
     setSession({ key: String(Date.now()), queue: order.map(id => ({ id, retry: false })), index: 0, initialCount: order.length, remembered: 0, deferred: [], mode, practice, combo: 0, best: 0 })
   }
 
-  function grade(remembered: boolean) {
+  function grade(rating: Rating | boolean) {
     if (!session || !item || !active) return
-    if (!session.practice) onUpdate(gradeCard(active, remembered))
+    const remembered = typeof rating === 'boolean' ? rating : rating !== 'again'
+    if (!session.practice) onUpdate(gradeCard(active, rating))
     reset()
     const combo = remembered ? session.combo + 1 : 0
     setSession({
@@ -155,20 +205,25 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
       ? 'Retry ' + (session.index - session.initialCount + 1) + ' of ' + (session.queue.length - session.initialCount)
       : 'Card ' + (session.index + 1) + ' of ' + session.initialCount
     const label = type === 'truefalse' ? 'True or false?' : type === 'choice' ? 'Choose the answer'
-      : active?.kind === 'identify' ? 'Identify the term' : active?.kind === 'cloze' || active?.prompt.includes('___') ? 'Fill in the blank' : 'Answer'
+      : active?.kind === 'identify' ? 'Identify the term' : active?.kind === 'cloze' || active?.prompt.includes('___') ? 'Fill in the blank' : 'Question'
     const percent = session.initialCount ? Math.round(session.remembered / Math.max(1, session.index) * 100) : 0
 
     return <section className="study-workspace" aria-labelledby="study-page-title">
-      <header className="study-page-header">
-        <h1 id="study-page-title">{finished ? 'Review results' : modeLabels[session.mode].label}</h1>
-        {!finished && <button className="button secondary" onClick={() => setSession(undefined)}>End review</button>}
+      <header className="review-head">
+        <button type="button" className="review-back" aria-label={finished ? 'Back to Study' : 'End review'} onClick={() => setSession(undefined)}><ChevronLeft size={21} /></button>
+        <h1 id="study-page-title">{finished ? 'Review' : modeLabels[session.mode].label === 'Mixed quiz' ? 'Review' : modeLabels[session.mode].label}</h1>
+        {!finished && <span className="review-count">{Math.min(session.index + 1, session.initialCount)} / {session.initialCount}</span>}
       </header>
       <div className="study-page-content study-shell">
-        {finished ? <section className="study-results">
-          <div className="result-ring" style={{ ['--p' as string]: percent }} role="img" aria-label={percent + ' percent remembered'}><strong>{percent}%</strong><span>remembered</span></div>
-          <h3>{percent >= 80 ? 'Great session' : percent >= 50 ? 'Good progress' : 'Keep practicing'}</h3>
-          <dl><div><dt>Remembered</dt><dd>{session.remembered}</dd></div><div><dt>Still to review</dt><dd>{session.deferred.length}</dd></div><div><dt>Best streak</dt><dd>{session.best}</dd></div></dl>
-          {session.practice && <p className="help">This was practice, so your review schedule did not change.</p>}
+        {finished ? <section className="study-results all-done">
+          <span className="done-check"><Check size={34} /></span>
+          <h2>All done</h2>
+          <p className="done-sub">{session.initialCount} {session.initialCount === 1 ? 'card' : 'cards'} reviewed · {session.remembered} remembered</p>
+          {upcoming.length > 0 && <>
+            <p className="done-label">Coming up</p>
+            <ul className="coming-up card-list" aria-label="Coming up">
+              {upcoming.map(row => <li key={row.label}><span>{row.label}</span><b>{row.count} {row.count === 1 ? 'card' : 'cards'}</b></li>)}
+            </ul></>}
         </section> : <section className="study-session">
           <div className="study-session-meta"><span>{currentNote && titleOf(currentNote)}</span><strong aria-live="polite">{progress}</strong></div>
           <progress className="scan-progress" aria-label={progress} max={session.queue.length} value={session.index + 1} />
@@ -211,7 +266,6 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
                 <textarea value={response} onChange={event => setResponse(event.target.value)}
                   rows={2} maxLength={2500} autoComplete="off" spellCheck={false} />
               </label>}
-              {type === 'flip' && <p className="help flip-help">Think of the answer, then reveal it.</p>}
               {settings.showHints && type === 'type' && (hintShown
                 ? <p className="hint-line"><Lightbulb size={15} /> {hintFor(active)}</p>
                 : <button type="button" className="hint-button" onClick={() => setHintShown(true)}><Lightbulb size={15} /> Show hint</button>)}
@@ -221,14 +275,15 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
       </div>
       <footer className="study-page-footer">
         {finished ? <>
-          <button className="button secondary" onClick={() => setSession(undefined)}>Back to Study</button>
-          {!!session.deferred.length && <button className="button primary" onClick={() => start(session.deferred, session.practice)}>Retry missed cards</button>}
+          {!!session.deferred.length && <button className="button secondary" onClick={() => start(session.deferred, session.practice)}>Retry missed cards</button>}
+          <button className="button primary" onClick={() => setSession(undefined)}>Done</button>
         </> : result === 'picked' ? <>
           <button className="button primary wide-action" onClick={() => grade(correctPick)}>Continue</button>
-        </> : result ? <>
-          <button className="button secondary" onClick={() => grade(false)}><RotateCcw size={16} /> Review again</button>
-          <button className={'button primary' + (verdict === 'exact' ? ' suggested' : '')} onClick={() => grade(true)}>Got it</button>
-        </> : type === 'choice' || type === 'truefalse' ? <>
+        </> : result && active ? <div className="rate-wrap"><div className="rate-row" role="group" aria-label="How well did you remember it?">
+          {ratings.map(({ id: rate, label: text }) => <button key={rate} type="button"
+            className={'rate rate-' + rate} onClick={() => grade(rate)}>
+            <strong>{text}</strong><small>{rate === 'again' ? '1 min' : intervalLabel(nextDays(active, rate))}</small></button>)}
+        </div><p className="rate-hint">Shows when you’ll see the card again</p></div> : type === 'choice' || type === 'truefalse' ? <>
           <button className="button secondary" type="button" onClick={() => { setPicked('skip'); setResult('picked') }}>I don’t know</button>
         </> : <>
           <button className="button secondary" type="button" onClick={() => setResult('revealed')}>Reveal answer</button>
@@ -240,15 +295,10 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
 
   return <section className="study-workspace" aria-labelledby="study-page-title">
     <header className="study-page-header">
-      <h1 id="study-page-title">Study</h1>
-      <button className="button primary" disabled={!notes.length}
-        onClick={() => onGenerate(selectedNote || undefined, selectedSubject || undefined)}><Sparkles size={16} /> Generate flashcards</button>
+      {tab === 'cards' && <button type="button" className="review-back" aria-label="Back to Study" onClick={() => setTab('review')}><ChevronLeft size={21} /></button>}
+      <h1 id="study-page-title">{tab === 'cards' ? 'My cards' : 'Study'}</h1>
     </header>
     <div className="study-page-content study-shell">
-      <div className="study-tabs" aria-label="Study view">
-        <button className="button secondary" aria-pressed={tab === 'review'} onClick={() => setTab('review')}>Review</button>
-        <button className="button secondary" aria-pressed={tab === 'cards'} onClick={() => setTab('cards')}>My Cards</button>
-      </div>
       {notes.length > 0 && cards.length === 0 ? <section className="study-card study-empty">
         <Sparkles size={28} aria-hidden="true" />
         <h3>Make your first flashcards</h3>
@@ -259,39 +309,53 @@ export function Study({ cards, notes, subjects, initialNote, initialSubject, onU
         </ol>
         <button className="button primary" onClick={() => onGenerate()}><Sparkles size={16} /> Choose a note</button>
       </section> : notes.length ? <>
-        <div className="study-filters">
+        {tab === 'cards' && <div className="study-filters">
           <div className="field">Subject
             <Select label="Subject" value={selectedSubject} options={subjectOptions} onChange={value => { setSubject(value); setNote(''); setDraft(undefined); setRemoving(undefined) }} />
           </div>
           <div className="field">Note
             <Select label="Note" value={selectedNote} options={noteOptions} onChange={value => { setNote(value); setDraft(undefined); setRemoving(undefined) }} />
           </div>
-        </div>
+        </div>}
         {tab === 'review' ? <>
-          <section className="study-card study-goal" aria-label="Daily goal">
-            <Target size={21} aria-hidden="true" />
-            <div><strong>{Math.min(reviewedToday, goal)} of {goal} cards today</strong>
-              <progress className="scan-progress" aria-label="Daily goal" max={goal} value={Math.min(reviewedToday, goal)} /></div>
-          </section>
-          <section className="study-card study-setup">
-            <BookOpenCheck size={23} aria-hidden="true" />
-            <div className="study-setup-copy">
-              <h3>{due.length} {due.length === 1 ? 'card' : 'cards'} to review</h3>
-              <p className="help">{due.length ? 'Choose how you want to be quizzed.' :
-                scoped.length ? 'You’re caught up. You can still practice anytime.' : 'Generate flashcards from a note to start reviewing.'}</p>
-            </div>
-            {scoped.length > 0 && <div className="field study-mode">Study mode
-              <Select label="Study mode" value={mode} onChange={setMode}
-                options={(Object.keys(modeLabels) as StudyMode[]).map(key => ({ value: key, label: modeLabels[key].label, hint: modeLabels[key].hint }))} />
-            </div>}
-            {scoped.length > 0 && <div className="study-start-actions">
-              {due.length > 0 && <button className="button primary" onClick={() => start(due.map(card => card.id))}>Start review</button>}
-              {missed.length > 0 && <button className="button secondary" onClick={() => start(missed.map(card => card.id))}>
-                Practice missed cards ({missed.length})
-              </button>}
-              <button className={'button ' + (due.length ? 'secondary' : 'primary')} onClick={() => start(scoped.map(card => card.id), true)}>Practice all {scoped.length}</button>
-            </div>}
-          </section>
+          {due.length > 0
+            ? <section className="study-card due-card">
+              <span className="due-label">Due today</span>
+              <p className="due-line"><strong className="due-count">{due.length}</strong> <span>{due.length === 1 ? 'card' : 'cards'}</span></p>
+              <progress className="scan-progress" aria-label="Daily goal" max={goal} value={Math.min(reviewedToday, goal)} />
+              <small className="due-goal">{Math.min(reviewedToday, goal)} of {goal} today</small>
+              <button className="button primary" onClick={() => start(due.map(card => card.id))}>Start review</button>
+            </section>
+            : <section className="study-card due-card done">
+              <CalendarCheck size={30} aria-hidden="true" />
+              <strong className="due-title">All done for today</strong>
+              {upcoming.length > 0 ? <ul className="coming-up" aria-label="Coming up">
+                <li className="coming-title">Coming up</li>
+                {upcoming.map(row => <li key={row.label}><span>{row.label}</span><b>{row.count} {row.count === 1 ? 'card' : 'cards'}</b></li>)}
+              </ul> : <p>Nothing else is scheduled.</p>}
+            </section>}
+          <p className="group-label">Decks</p>
+          <ul className="deck-list">
+            {decks.map(deck => <li key={deck.note.id}>
+              <button type="button" onClick={() => deck.due.length ? start(deck.due.map(card => card.id)) : start(deck.cards.map(card => card.id), true)}>
+                <span className={'deck-dot subject-' + (deck.color ?? 'purple')}><i className="subject-dot" /></span>
+                <span className="deck-text"><strong>{titleOf(deck.note)}</strong><small>{deck.cards.length} {deck.cards.length === 1 ? 'card' : 'cards'}{deck.due.length ? ' · ' + deck.due.length + ' due' : ''}</small></span>
+                <ChevronRight size={18} aria-hidden="true" />
+              </button></li>)}
+          </ul>
+          <ul className="deck-list actions">
+            <li><button type="button" onClick={() => onGenerate()}>
+              <span className="deck-tile hot"><Sparkles size={19} /></span>
+              <span className="deck-text"><strong>Make cards from a note</strong><small>Pick a note, we do the rest</small></span><ChevronRight size={18} aria-hidden="true" /></button></li>
+            <li><button type="button" onClick={() => setTab('cards')}>
+              <span className="deck-tile"><Layers size={19} /></span>
+              <span className="deck-text"><strong>My cards</strong><small>Edit or remove cards</small></span><ChevronRight size={18} aria-hidden="true" /></button></li>
+          </ul>
+          {scoped.length > 0 && <div className="study-quiz-style">
+            <span>Quiz style</span>
+            <Select compact label="Quiz style" value={mode} onChange={setMode}
+              options={(Object.keys(modeLabels) as StudyMode[]).map(key => ({ value: key, label: modeLabels[key].label, hint: modeLabels[key].hint }))} />
+          </div>}
         </> : <div className="study-groups">
           {scopedNotes.filter(entry => !selectedNote || entry.id === selectedNote).map(entry => {
             const selectedCards = scoped.filter(card => card.noteId === entry.id)

@@ -3,6 +3,7 @@ import { Download, Upload } from 'lucide-react'
 import { makeBackup } from './backup'
 import type { Library } from './model'
 import { Modal } from './ui'
+import { updateSettings } from './settings'
 
 export function BackupDialog({ library, onImport, onClose }: {
   library: Library; onImport: (file: File) => Promise<void>; onClose: () => void
@@ -26,9 +27,9 @@ export function BackupDialog({ library, onImport, onClose }: {
 
   return <Modal title="Notebook backup" onClose={() => { if (!busy) onClose() }}>
     <div className="modal-body feature-fields">
-      <p className="help">Download a copy of your subjects, notes, photos, flashcards, and recently deleted notes. Importing adds copies to this device.</p>
+      <p className="help">Saves your notes, photos and flashcards in one file. Importing adds copies.</p>
       <div className="button-row backup-actions">
-        {url ? <a className="button primary" href={url} download={'snapstack-backup-' + new Date().toISOString().slice(0, 10) + '.json'}><Download size={16} /> Download backup</a> :
+        {url ? <a className="button primary" href={url} download={'snapstack-backup-' + new Date().toISOString().slice(0, 10) + '.json'} onClick={() => updateSettings({ lastBackup: Date.now() })}><Download size={16} /> Download backup</a> :
           <button className="button primary" disabled={!!busy} onClick={() => void run('Creating backup…', async () => setUrl(URL.createObjectURL(await makeBackup(library))))}>
             <Download size={16} /> Prepare backup
           </button>}

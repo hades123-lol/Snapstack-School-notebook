@@ -154,5 +154,63 @@
    "bullet",
    "bullet"
   ]
+ },
+ {
+  "name": "s_bullets",
+  "file": "img/s_bullets.jpg",
+  "truth": "Study Tips Review notes within 24 hours Teach the topic to a friend Take short breaks every hour Sleep well before the exam",
+  "layout": [
+   "heading",
+   "bullet",
+   "bullet",
+   "bullet",
+   "bullet"
+  ]
+ },
+ {
+  "name": "s_numbered",
+  "file": "img/s_numbered.jpg",
+  "truth": "Scientific Method Ask a question Do background research Construct a hypothesis Test with an experiment Analyze the data",
+  "layout": [
+   "heading",
+   "numbered",
+   "numbered",
+   "numbered",
+   "numbered",
+   "numbered"
+  ]
+ },
+ {
+  "name": "s_table",
+  "file": "img/s_table.jpg",
+  "truth": "Planet Facts Planet Moons Day (hours) Earth 1 24 Mars 2 24.6 Jupiter 95 9.9 Saturn 146 10.7",
+  "layout": [
+   "heading",
+   "table"
+  ]
+ },
+ {
+  "name": "s_table_photo",
+  "file": "img/s_table_photo.jpg",
+  "truth": "Planet Facts Planet Moons Day (hours) Earth 1 24 Mars 2 24.6 Jupiter 95 9.9 Saturn 146 10.7",
+  "layout": [
+   "heading",
+   "table"
+  ]
+ },
+ {
+  "name": "s_mixed",
+  "file": "img/s_mixed.jpg",
+  "truth": "Chapter 3: Energy Energy cannot be created or destroyed, only transformed from one form to another. Common forms: Kinetic energy Potential energy Thermal energy Identify the system Track the transfers",
+  "layout": [
+   "heading",
+   "text",
+   "subheading",
+   "bullet",
+   "bullet",
+   "bullet",
+   "numbered",
+   "numbered"
+  ]
  }
 ]

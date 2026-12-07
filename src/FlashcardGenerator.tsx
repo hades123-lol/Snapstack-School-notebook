@@ -29,7 +29,6 @@ export function AutoCards({ notes, subjects, cards, initialNote, initialSubject,
             options={scoped.map(item => ({ value: item.id, label: titleOf(item) }))} />
         </div>
       </div>
-      {ideas.length > 0 && <p className="help">Found {ideas.length} cards in a mix of fill-in-the-blank, identification and question styles. Untick any you don’t want.</p>}
       {ideas.length ? <ul className="auto-suggestions">
         {ideas.map(card => {
           const key = cardKey(card)

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, X } from 'lucide-react'
 
 export const asset = (file: string) => import.meta.env.BASE_URL + file
 
@@ -9,7 +9,7 @@ export function StartupIntro({ onFinish }: { onFinish: () => void }) {
   const finish = useCallback(() => setLeaving(true), [])
   useEffect(() => {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const timer = window.setTimeout(finish, reduced ? 240 : 1900)
+    const timer = window.setTimeout(finish, reduced ? 240 : 2100)
     window.addEventListener('pointerdown', finish, { once: true })
     window.addEventListener('keydown', finish, { once: true })
     return () => {
@@ -25,11 +25,8 @@ export function StartupIntro({ onFinish }: { onFinish: () => void }) {
     return () => window.clearTimeout(timer)
   }, [leaving, onFinish])
   return <div className={'startup-intro' + (leaving ? ' leaving' : '')} aria-hidden="true">
-    <div className="startup-glow" />
     <div className="startup-mark"><img src={asset('icon.svg')} alt="" /></div>
     <span className="startup-name">Snapstack</span>
-    <span className="startup-tag">Scan it. Study it. Keep it.</span>
-    <div className="startup-bar"><i /></div>
   </div>
 }
 
@@ -37,16 +34,25 @@ export function Modal({ title, onClose, children, wide = false }: {
   title: string; onClose: () => void; children: ReactNode; wide?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const [closing, setClosing] = useState(false)
   useEffect(() => {
     const dialog = ref.current
     dialog?.showModal()
     return () => dialog?.close()
   }, [])
-  return <dialog ref={ref} className={'modal' + (wide ? ' modal-wide' : '')} aria-label={title}
-    onCancel={event => { event.preventDefault(); onClose() }}
-    onPointerDown={event => { if (event.target === ref.current) onClose() }}>
-    <header className="modal-header"><h2>{title}</h2>
-      <button type="button" className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={20} /></button>
+  const close = useCallback(() => {
+    if (closing) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { onClose(); return }
+    setClosing(true)
+    window.setTimeout(onClose, 230)
+  }, [closing, onClose])
+  return <dialog ref={ref} className={'modal' + (wide ? ' modal-wide' : '') + (closing ? ' closing' : '')} aria-label={title}
+    onCancel={event => { event.preventDefault(); close() }}
+    onPointerDown={event => { if (event.target === ref.current) close() }}>
+    <header className="modal-header">
+      <button type="button" className="modal-back" aria-label="Back" onClick={close}><ChevronLeft size={22} /></button>
+      <h2>{title}</h2>
+      <button type="button" className="icon-button modal-x" aria-label="Close dialog" onClick={close}><X size={20} /></button>
     </header>
     {children}
   </dialog>
@@ -188,7 +194,7 @@ export function Select<T extends string>({ value, options, onChange, label, clas
 export function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (value: boolean) => void; label: string; hint?: string }) {
   return <label className="setting-row toggle-row">
     <span className="setting-text"><strong>{label}</strong>{hint && <small>{hint}</small>}</span>
-    <input type="checkbox" role="switch" className="switch" checked={checked} onChange={event => onChange(event.target.checked)} />
+    <span className="switch"><input type="checkbox" role="switch" checked={checked} onChange={event => onChange(event.target.checked)} /><i /></span>
   </label>
 }
 
@@ -199,4 +205,48 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
     {options.map(option => <button key={option.value} type="button" aria-pressed={value === option.value}
       className={value === option.value ? 'selected' : ''} onClick={() => onChange(option.value)}>{option.icon}{option.label}</button>)}
   </div>
+}
+
+export type NavItem = { id: string; label: string; icon: ReactNode }
+
+/** Capsule tabs with a glass lens that slides to the active tab, as in Sukli. */
+export function NavLinks({ items, active, onPick, label }: { items: NavItem[]; active: string; onPick: (id: string) => void; label: string }) {
+  const root = useRef<HTMLDivElement>(null)
+  const [ready, setReady] = useState(false)
+  const [box, setBox] = useState({ x: 0, w: 0 })
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = root.current?.querySelector<HTMLElement>('[aria-current="page"]')
+      if (el) setBox({ x: el.offsetLeft, w: el.offsetWidth })
+    }
+    place()
+    const frame = requestAnimationFrame(() => setReady(true))
+    window.addEventListener('resize', place)
+    void document.fonts?.ready.then(place)
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', place) }
+  }, [active])
+  return <div ref={root} className={'nav-links' + (ready ? ' ready' : '')} role="group" aria-label={label}>
+    <span className="nav-ind" style={{ transform: `translateX(${box.x}px)`, width: box.w }} aria-hidden="true" />
+    {items.map(item => <button key={item.id} type="button" aria-current={active === item.id ? 'page' : undefined} onClick={() => onPick(item.id)}>{item.icon}{item.label}</button>)}
+  </div>
+}
+
+/** Bottom dock for phones: three big targets and a lens that glides between them. */
+export function Dock({ items, active, onPick, label }: { items: NavItem[]; active: string; onPick: (id: string) => void; label: string }) {
+  const [ready, setReady] = useState(false)
+  const [press, setPress] = useState(false)
+  useEffect(() => { const frame = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(frame) }, [])
+  const index = Math.max(0, items.findIndex(item => item.id === active))
+  return <nav className={'dock' + (ready ? ' ready' : '')} style={{ '--k': index, '--n': items.length } as React.CSSProperties} aria-label={label}>
+    <span className={'dk' + (press ? ' press' : '')} aria-hidden="true" />
+    {items.map(item => <button key={item.id} type="button" aria-current={active === item.id ? 'page' : undefined}
+      onPointerDown={() => setPress(true)} onPointerUp={() => setPress(false)} onPointerLeave={() => setPress(false)} onClick={() => onPick(item.id)}>{item.icon}<span>{item.label}</span></button>)}
+  </nav>
+}
+
+export function ScanSteps({ step }: { step: 1 | 2 | 3 }) {
+  const names = ['Photo', 'Crop', 'Review']
+  return <ol className="scan-steps" aria-label={'Step ' + step + ' of 3'}>
+    {names.map((name, i) => <li key={name} className={i < step ? 'on' : ''} aria-current={i === step - 1 ? 'step' : undefined}><i /><span>{name}</span></li>)}
+  </ol>
 }

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Archive, BookOpen, BookOpenCheck, Check, ChevronDown, ChevronLeft, CircleHelp, CloudOff, Download, FileText, HardDrive, LibraryBig, LoaderCircle, Menu as MenuIcon, Pin, Plus, NotebookPen, PackageOpen, ScanLine, Search, Settings as SettingsIcon, Smartphone, Sparkles, Trash2, X } from 'lucide-react'
+import { BookOpenCheck, Check, ChevronDown, ChevronLeft, CircleHelp, CloudOff, Download, Ellipsis, FileText, HardDrive, Layers, LibraryBig, LoaderCircle, Pencil, Pin, Plus, NotebookPen, PackageOpen, Redo2, ScanLine, Search, Settings as SettingsIcon, Share2, Sparkles, Trash2, Undo2, X } from 'lucide-react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Editor, Menu } from './Editor'
 import { Export } from './Export'
+import { ShareNote } from './ShareNote'
 import { Ocr } from './Ocr'
 import { Scanner, ScanPicker } from './Scanner'
 import { ScanToText } from './ScanToText'
@@ -22,11 +23,11 @@ import { BackupDialog } from './BackupDialog'
 import { restoreBackup } from './backup'
 import { colors, excerpt, id, shortDate, textBlock, titleOf, type Block, type Flashcard, type Library, type Note, type ScanBlock, type Subject, type TextBlock, type TextStyle } from './model'
 import { openLibrary, pruneScans, readScan, retireScan, saveLibrary, saveScan } from './storage'
-import { asset, Modal, Select, StartupIntro } from './ui'
+import { asset, Dock, Modal, NavLinks, Select, StartupIntro } from './ui'
 import { subjectHex } from './format'
 import { InfoDialog, InfoLinks, Welcome, type InfoPage } from './Onboarding'
-import { Settings as SettingsDialog } from './SettingsDialog'
-import { applySettings, getSettings, watchSystemTheme } from './settings'
+import { SettingsPage } from './SettingsPage'
+import { applySettings, BACKUP_DAYS, daysSinceBackup, getSettings, useSettings, watchSystemTheme } from './settings'
 import { summarizeBlocks } from './summary'
 import { findText, matchSnippet } from './noteSearch'
 import type { TextResult } from './recognize'
@@ -41,7 +42,7 @@ type ScanTarget = { note?: string; after: string | null; mode: 'text' | 'picture
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
 type SaveState = 'loading' | 'saved' | 'saving' | 'temporary' | 'error'
 
-const narrowScreen = '(max-width: 780px)'
+const narrowScreen = '(max-width: 979px)'
 
 function installIsStandalone() {
   return window.matchMedia('(display-mode: standalone)').matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
@@ -56,7 +57,6 @@ export function App() {
     catch { return false }
   })
   const [info, setInfo] = useState<InfoPage>()
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const infoTrigger = useRef<HTMLButtonElement>(null)
   const finishIntro = useCallback(() => setIntroDone(true), [])
 
@@ -81,8 +81,6 @@ export function App() {
   const notebookWrite = useRef<Promise<void> | undefined>(undefined)
   const scanDraft = useScanDraft()
   const [discardDraft, setDiscardDraft] = useState(false)
-  const navigationToggle = useRef<HTMLButtonElement>(null)
-  const navigationClose = useRef<HTMLButtonElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const listScroll = useRef(0)
   const [library, setLibrary] = useState<Library>()
@@ -96,7 +94,7 @@ export function App() {
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState('recent')
   const [mobileNote, setMobileNote] = useState(false)
-  const [drawer, setDrawer] = useState(false)
+  const [treeOpen, setTreeOpen] = useState(() => !window.matchMedia(narrowScreen).matches)
   const [subjectDialog, setSubjectDialog] = useState<Subject | 'new'>()
   const [subjectName, setSubjectName] = useState('')
   const [subjectColor, setSubjectColor] = useState<Subject['color']>('violet')
@@ -108,6 +106,7 @@ export function App() {
   const [scanConfirmation, setScanConfirmation] = useState<{ note: string; block: string; message: string }>()
   const [ocr, setOcr] = useState<{ note: string; scan: ScanBlock }>()
   const [exportOpen, setExportOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
   const [noteSummary, setNoteSummary] = useState<{ note: Note; points: string[] }>()
   const [featurePanel, setFeaturePanel] = useState<'trash' | 'backup' | 'packs'>()
   const [templatesOpen, setTemplatesOpen] = useState(false)
@@ -181,26 +180,11 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    const breakpoint = window.matchMedia(narrowScreen)
-    const closeOnDesktop = () => { if (!breakpoint.matches) setDrawer(false) }
-    breakpoint.addEventListener('change', closeOnDesktop)
-    return () => breakpoint.removeEventListener('change', closeOnDesktop)
-  }, [])
-
-  useEffect(() => {
-    if (!drawer) return
-    navigationClose.current?.focus()
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => { document.body.style.overflow = previousOverflow }
-  }, [drawer])
-
-  useEffect(() => {
     function focusSearch(event: globalThis.KeyboardEvent) {
       if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey)
-        || event.shiftKey || event.altKey || !started || drawer || document.querySelector('dialog[open]')) return
+        || event.shiftKey || event.altKey || !started || document.querySelector('dialog[open]')) return
       event.preventDefault()
-      setView(current => current === 'study' ? 'all' : current)
+      setView(current => current === 'study' || current === 'settings' ? 'all' : current)
       if (window.matchMedia(narrowScreen).matches) {
         setMobileNote(false)
         setActiveBlock(null)
@@ -209,7 +193,7 @@ export function App() {
     }
     window.addEventListener('keydown', focusSearch)
     return () => window.removeEventListener('keydown', focusSearch)
-  }, [drawer, started])
+  }, [started])
 
   useEffect(() => {
     if (!scanConfirmation || scanTarget) return
@@ -244,37 +228,38 @@ export function App() {
     })
   }
 
+  // Every change to a note is remembered in short bursts, so Undo and Redo step through what the person did.
+  const history = useRef<{ note: string; past: Note[]; future: Note[]; at: number }>({ note: '', past: [], future: [], at: 0 })
+  const [, setHistoryTick] = useState(0)
+  function remember(noteId: string) {
+    const before = libraryRef.current?.notes.find(item => item.id === noteId)
+    if (!before) return
+    if (history.current.note !== noteId) history.current = { note: noteId, past: [], future: [], at: 0 }
+    const steps = history.current
+    if (Date.now() - steps.at > 900) { steps.past.push(before); if (steps.past.length > 60) steps.past.shift() }
+    steps.future = []
+    steps.at = Date.now()
+    setHistoryTick(tick => tick + 1)
+  }
+  function stepHistory(direction: 'undo' | 'redo') {
+    const steps = history.current
+    const from = direction === 'undo' ? steps.past : steps.future
+    const to = direction === 'undo' ? steps.future : steps.past
+    const target = from.pop()
+    const current = libraryRef.current?.notes.find(item => item.id === steps.note)
+    if (!target || !current) return
+    to.push(current)
+    steps.at = 0
+    commit(library => ({ ...library, notes: library.notes.map(item => item.id === target.id ? { ...target, updatedAt: Date.now() } : item) }))
+    setHistoryTick(tick => tick + 1)
+  }
+
   function updateNote(noteId: string, transform: (note: Note) => Partial<Note>) {
+    remember(noteId)
     commit(current => ({
       ...current,
       notes: current.notes.map(note => note.id === noteId ? { ...note, ...transform(note), updatedAt: Date.now() } : note),
     }))
-  }
-
-  function closeNavigation() {
-    setDrawer(false)
-    requestAnimationFrame(() => navigationToggle.current?.focus())
-  }
-
-  function handleNavigationKeys(event: KeyboardEvent<HTMLElement>) {
-    if (!drawer || event.defaultPrevented) return
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      closeNavigation()
-      return
-    }
-    if (event.key !== 'Tab') return
-    const targets = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), summary')]
-      .filter(element => element.getClientRects().length > 0)
-    const first = targets[0]
-    const last = targets.at(-1)
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault()
-      last?.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault()
-      first?.focus()
-    }
   }
 
   function launchNote(noteId: string) {
@@ -297,7 +282,6 @@ export function App() {
   function browse(next: View) {
     setView(next)
     setQuery('')
-    if (drawer) closeNavigation()
     setMobileNote(false)
     listScroll.current = 0
     window.scrollTo(0, 0)
@@ -317,7 +301,7 @@ export function App() {
     const note: Note = { id: id(), subjectId, title, tags: [], pinned: view === 'pinned', updatedAt: Date.now(), blocks }
     commit(current => ({ ...current, notes: [note, ...current.notes] }))
     setQuery('')
-    if (view === 'study' || (view !== 'pinned' && view !== subjectId)) setView('all')
+    if (view === 'study' || view === 'settings' || (view !== 'pinned' && view !== subjectId)) setView('all')
     launchNote(note.id)
     return note
   }
@@ -716,12 +700,20 @@ export function App() {
   }
 
   const subjects = library?.subjects ?? []
+  const prefs = useSettings()
+  const [backupHidden, setBackupHidden] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const backupDays = daysSinceBackup(prefs.lastBackup)
+  const backupDue = !!library && !backupHidden && prefs.backupReminder && library.notes.length > 1 && !query.trim()
+    && (backupDays === undefined || backupDays >= BACKUP_DAYS)
   const deleteAlternatives = deleteSubject ? subjects.filter(subject => subject.id !== deleteSubject.subject.id) : []
   const affectedNotes = deleteSubject && library
     ? [...library.notes, ...(library.trash ?? []).map(entry => entry.note)].filter(note => note.subjectId === deleteSubject.subject.id).length
     : 0
   const activeSubject = subjects.find(subject => subject.id === view)
   const inStudy = view === 'study'
+  const inSettings = view === 'settings'
+  const page: 'notes' | 'study' | 'settings' = inSettings ? 'settings' : inStudy ? 'study' : 'notes'
   const section = activeSubject?.name ?? (view === 'pinned' ? 'Pinned notes' : 'All notes')
   const cleanQuery = query.trim()
   const viewNotes = (library?.notes ?? []).filter(note => view === 'all' || (view === 'pinned' ? note.pinned : note.subjectId === view))
@@ -730,6 +722,7 @@ export function App() {
       .some(text => findText(text, cleanQuery)))
     .sort((a, b) => sort === 'title' ? titleOf(a).localeCompare(titleOf(b)) : b.updatedAt - a.updatedAt)
   const note = viewNotes.find(item => item.id === selected) ?? (!mobileNote ? notes[0] : undefined)
+  const showBack = mobileNote && !!note && page === 'notes'
   const saveShort = { loading: 'Opening…', saving: 'Saving…', saved: 'Saved', temporary: 'Temporary', error: 'Not saved' }[saveState]
   const saveLabel = { loading: 'Opening notebook…', saving: 'Saving…', saved: 'Saved on this device', temporary: 'Temporary session', error: 'Changes not saved' }[saveState]
 
@@ -740,77 +733,93 @@ export function App() {
 
   return <div className={'app-shell' + (mobileNote && note ? ' showing-note' : '')}>
     {!introDone && <StartupIntro onFinish={finishIntro} />}
-    <div className={'drawer-backdrop' + (drawer ? ' backdrop-open' : '')} aria-hidden="true" onClick={closeNavigation} />
-    <aside id="notebook-navigation" className={'sidebar' + (drawer ? ' drawer-open' : '')} aria-label="Notebook navigation"
-      role={drawer ? 'dialog' : undefined} aria-modal={drawer || undefined} onKeyDown={handleNavigationKeys}>
-      <div className="sidebar-header">
-        <button className="brand" aria-label="Snapstack home" onClick={() => browse('all')}><img src={asset('icon.svg')} alt="" /><span>Snapstack</span></button>
-        <button ref={navigationClose} className="icon-button drawer-close" aria-label="Close navigation" onClick={closeNavigation}><X size={21} /></button>
+    <header className="nav-wrap"><nav className="nav" aria-label="Snapstack">
+      <button className="logo" aria-label="Snapstack home" onClick={() => browse('all')}><img src={asset('icon.svg')} alt="" /></button>
+      <NavLinks label="Workspace" active={page} onPick={id => id === 'study' ? openStudy() : id === 'settings' ? browse('settings') : browse('all')}
+        items={[{ id: 'notes', label: 'Notes', icon: <LibraryBig size={17} /> }, { id: 'study', label: 'Study', icon: <BookOpenCheck size={17} /> }, { id: 'settings', label: 'Settings', icon: <SettingsIcon size={17} /> }]} />
+      <div className={'nav-status save-' + saveState} role="status" title={saveLabel}>
+        {saveState === 'saved' ? <Check size={15} /> : saveState === 'saving' ? <LoaderCircle size={15} className="save-spinner" /> : <HardDrive size={14} />}<span>{saveShort}</span>
       </div>
-      <div className="sidebar-content">
-        <nav className="main-nav" aria-label="Workspace">
-          <button className={view === 'all' ? 'nav-active' : ''} aria-current={view === 'all' ? 'page' : undefined} onClick={() => browse('all')}><LibraryBig size={18} /> All notes</button>
-          <button className={inStudy ? 'nav-active' : ''} aria-current={inStudy ? 'page' : undefined} onClick={() => openStudy()}><BookOpenCheck size={18} /> Study</button>
-          <button className={view === 'pinned' ? 'nav-active' : ''} aria-current={view === 'pinned' ? 'page' : undefined} onClick={() => browse('pinned')}><Pin size={18} /> Pinned</button>
-        </nav>
-        <div className="sidebar-heading subject-heading"><span>Subjects</span><button className="icon-button" title="Add subject" aria-label="Add subject" onClick={() => editSubject('new')}><Plus size={17} /></button></div>
-        <nav className="subject-nav" aria-label="Subjects">{subjects.map(subject => <div key={subject.id} className={'nav-subject subject-' + subject.color + (view === subject.id ? ' nav-active' : '')}>
-          <button aria-current={view === subject.id ? 'page' : undefined} onClick={() => browse(subject.id)}><span className="subject-dot" />{subject.name}</button>
-          <Menu label={subject.name + ' options'}>
-            <button onClick={() => editSubject(subject)}>Edit subject</button>
-            <button className="danger-text" onClick={() => confirmSubjectDeletion(subject)}><Trash2 size={15} /> Delete subject</button>
-          </Menu>
-        </div>)}</nav>
-      </div>
-      <div className="sidebar-footer">
-        <InfoLinks onOpen={openInfo} />
-        <nav className="main-nav secondary-nav" aria-label="Notebook management">
-          <button disabled={!library} onClick={() => setFeaturePanel('backup')}><Archive size={16} /> Backup</button>
-          <button disabled={!library} onClick={() => setFeaturePanel('trash')}><Trash2 size={16} /> Recently deleted</button>
-          <button onClick={() => setSettingsOpen(true)}><SettingsIcon size={16} /> Settings</button>
-        </nav>
-        {!installed && <button className="install-button" onClick={() => void install()}>
-          <span className="install-icon"><Smartphone size={17} /></span>
-          <span>Install Snapstack</span>
-        </button>}
-        <div className={'device-state' + (offlineReady || offline ? ' device-ready' : '')}>{offline ? <CloudOff size={15} /> : <HardDrive size={15} />}<span>{offline ? 'Working offline' : offlineReady ? 'Ready offline' : 'Device-only workspace'}</span></div>
-      </div>
-    </aside>
-    <main className="workspace" inert={drawer || undefined}>
-      <header className="topbar">
-        <div className="topbar-location">
-          <button ref={navigationToggle} className="icon-button mobile-menu" aria-label="Open navigation" aria-expanded={drawer}
-            aria-controls="notebook-navigation" onClick={() => setDrawer(true)}><MenuIcon size={22} /></button>
-          <button className="icon-button mobile-back" aria-label="Back to notes" onClick={backToNotes}><ChevronLeft size={20} /> Notes</button>
-          <BookOpen size={17} className="breadcrumb-icon" /><span className="desktop-location">{inStudy ? 'Study' : 'Notebook'}</span><span className="mobile-location">{inStudy ? 'Study' : 'Snapstack'}</span>
-        </div>
-        <div className="topbar-actions">
-          <div className={'editor-status save-' + saveState} role="status" title={saveLabel}>
-            {saveState === 'saved' ? <Check size={15} />
-              : saveState === 'saving' ? <LoaderCircle size={15} className="save-spinner" />
-              : <HardDrive size={14} />}<span className="status-long">{saveLabel}</span><span className="status-short">{saveShort}</span>
-          </div>
-          {!inStudy && <button className="button secondary export-action" aria-label="Export PDF" onClick={() => setExportOpen(true)} disabled={!library?.notes.length}><Download size={16} /><span>Export<span className="export-pdf-word"> PDF</span></span></button>}
-        </div>
-      </header>
+    </nav></header>
+    <header className="m-bar">
+      {showBack ? <button className="m-back" aria-label="Back to notes" onClick={backToNotes}><ChevronLeft size={20} /> Notes</button>
+        : <img className="m-logo" src={asset('icon.svg')} alt="" />}
+      <span className="m-title">{showBack ? '' : page === 'study' ? 'Study' : page === 'settings' ? 'Settings' : 'Snapstack'}</span>
+      {showBack && note ? <div className="m-actions">
+        <button type="button" aria-label="Undo" disabled={!(history.current.note === note.id && history.current.past.length)} onClick={() => stepHistory('undo')}><Undo2 size={19} /></button>
+        <button type="button" aria-label="Redo" disabled={!(history.current.note === note.id && history.current.future.length)} onClick={() => stepHistory('redo')}><Redo2 size={19} /></button>
+        <button type="button" aria-label="Share note" onClick={() => setShareOpen(true)}><Share2 size={19} /></button>
+        <Menu label="Note options">
+          <button type="button" onClick={() => updateNote(note.id, () => ({ pinned: !note.pinned }))}><Pin size={15} /> {note.pinned ? 'Unpin note' : 'Pin note'}</button>
+          <button type="button" onClick={() => makeFlashcard(note, undefined)}><Layers size={15} /> Make flashcard</button>
+          <button type="button" onClick={() => setGenerator({ note: note.id, subject: note.subjectId })}><Sparkles size={15} /> Generate flashcards</button>
+          <button type="button" onClick={() => setExportOpen(true)}><FileText size={15} /> Export</button>
+          <button type="button" className="danger-text" onClick={() => setDeleteNote(note)}><Trash2 size={15} /> Delete note</button>
+        </Menu>
+      </div> : <div className={'editor-status save-' + saveState} role="status" title={saveLabel}>
+        {saveState === 'saved' ? <Check size={15} /> : saveState === 'saving' ? <LoaderCircle size={15} className="save-spinner" /> : <HardDrive size={14} />}<span className="status-short">{saveShort}</span>
+      </div>}
+    </header>
+    <main id="view" className={'view-' + page + (mobileNote && note && page === 'notes' ? ' showing-note' : '')}>
       {(problem || actionProblem || pwaError || needRefresh) && <div className="notice" role="status">
         <span>{problem || actionProblem || (pwaError ? 'Offline setup was unavailable. You can still use Snapstack while connected.' : 'A Snapstack update is available.')}</span>
         {needRefresh && saveState !== 'saving' && <button onClick={() => void updateServiceWorker(true)}>Update</button>}
         {actionProblem && <button className="icon-button" aria-label="Dismiss message" onClick={() => setActionProblem('')}><X size={16} /></button>}
       </div>}
-      {inStudy ? library && <Study key={studyFocus?.note ?? 'study'} initialNote={studyFocus?.note} initialSubject={studyFocus?.subject}
+      {inSettings ? <div className="page" key="settings"><SettingsPage counts={{ notes: library?.notes.length ?? 0, subjects: subjects.length, cards: library?.cards?.length ?? 0 }}
+        offline={offline} offlineReady={offlineReady} installed={installed} canInstall={Boolean(installEvent)} updateReady={needRefresh}
+        onInstall={() => void install()} onUpdate={() => void updateServiceWorker(true)}
+        onBackup={() => setFeaturePanel('backup')} onTrash={() => setFeaturePanel('trash')} /></div> : inStudy ? library && <Study key={studyFocus?.note ?? 'study'} initialNote={studyFocus?.note} initialSubject={studyFocus?.subject}
         cards={library.cards ?? []} notes={library.notes} subjects={subjects}
         onUpdate={card => commit(current => ({ ...current, cards: current.cards?.map(item => item.id === card.id ? card : item) }))}
         onRemove={cardId => commit(current => ({ ...current, cards: current.cards?.filter(card => card.id !== cardId) }))}
-        onGenerate={(note, subject) => setGenerator({ note, subject })} /> : <div className="notebook-layout">
-        <section className="notes-panel" aria-label="Notes list">
+        onGenerate={(note, subject) => setGenerator({ note, subject })} /> : <div className="notebook-layout page" key="notes">
+        <aside className="tree-panel" aria-label="Subjects">
+          <div className="tree-head" onClick={event => { if (!(event.target as HTMLElement).closest('button') && window.matchMedia(narrowScreen).matches) setTreeOpen(open => !open) }}><span>Subjects</span><span className="tree-current">{section}</span>
+            <button type="button" className="icon-button tree-toggle" aria-label={treeOpen ? 'Hide subjects' : 'Show subjects'} aria-expanded={treeOpen} onClick={() => setTreeOpen(open => !open)}><ChevronDown size={18} /></button>
+          </div>
+          <div className={'tree-fold' + (treeOpen ? '' : ' closed')}><div className="tree-fold-inner">
+            <div className="tree-body">
+              <button type="button" className={'tree-link' + (view === 'all' ? ' nav-active' : '')} aria-current={view === 'all' ? 'page' : undefined} onClick={() => browse('all')}><LibraryBig size={17} /> All notes<span className="tree-count">{library?.notes.length ?? 0}</span></button>
+              <button type="button" className={'tree-link' + (view === 'pinned' ? ' nav-active' : '')} aria-current={view === 'pinned' ? 'page' : undefined} onClick={() => browse('pinned')}><Pin size={17} /> Pinned<span className="tree-count">{library?.notes.filter(item => item.pinned).length ?? 0}</span></button>
+              <nav className="subject-nav" aria-label="Subjects">{subjects.map((subject, index) => <div key={subject.id} style={{ '--i': index } as React.CSSProperties} className={'nav-subject subject-' + subject.color + (view === subject.id ? ' nav-active' : '')}>
+                <button aria-current={view === subject.id ? 'page' : undefined} onClick={() => browse(subject.id)}><span className="subject-dot" />{subject.name}<span className="tree-count">{library?.notes.filter(item => item.subjectId === subject.id).length ?? 0}</span></button>
+                <Menu label={subject.name + ' options'}>
+                  <button onClick={() => editSubject(subject)}>Edit subject</button>
+                  <button className="danger-text" onClick={() => confirmSubjectDeletion(subject)}><Trash2 size={15} /> Delete subject</button>
+                </Menu>
+              </div>)}</nav>
+              <button type="button" className="tree-add" onClick={() => editSubject('new')}><Plus size={16} /> Add subject</button>
+            </div>
+            <div className="tree-foot">{offline ? <CloudOff size={14} /> : <HardDrive size={14} />}<span>{offline ? 'Working offline' : offlineReady ? 'Ready offline' : 'Stored on this device'}</span></div>
+          </div></div>
+        </aside>
+        <section className={'notes-panel' + (searchOpen || cleanQuery ? ' search-open' : '')} aria-label="Notes list">
           <header className="notes-heading">
-            <h1>{section}</h1>
-            <Menu label="Notebook tools" trigger={<>More <ChevronDown size={14} /></>}>
+            <h1>{view === 'all' ? <><span className="d-only">All notes</span><span className="m-only">Notes</span></> : section}</h1>
+            <button type="button" className="icon-button round-action search-toggle" aria-label="Search notes" aria-pressed={searchOpen} onClick={() => { setSearchOpen(open => !open); window.setTimeout(() => searchInput.current?.focus(), 60) }}><Search size={19} /></button>
+            <button type="button" className="icon-button round-action new-note-plus" aria-label="New note" onClick={newNote} disabled={!library}><Plus size={20} /></button>
+            <Menu label="Notebook tools" trigger={<><span className="d-only">More</span><Ellipsis size={19} className="m-only" /><ChevronDown size={14} className="d-only" /></>}>
+              {activeSubject && <><button type="button" onClick={() => editSubject(activeSubject)}><Pencil size={16} /> Edit subject</button>
+                <button type="button" className="danger-text" onClick={() => confirmSubjectDeletion(activeSubject)}><Trash2 size={16} /> Delete subject</button></>}
               <button type="button" disabled={!library} onClick={() => setTemplatesOpen(true)}><NotebookPen size={16} /> Templates</button>
               <button type="button" disabled={!library} onClick={() => setFeaturePanel('packs')}><PackageOpen size={16} /> Study packs</button>
+              <button type="button" disabled={!library?.notes.length} onClick={() => setExportOpen(true)}><Download size={16} /> Export</button>
             </Menu>
           </header>
+          <div className="subject-chips" role="group" aria-label="Subjects">
+            <button type="button" className={'chip' + (view === 'all' ? ' on' : '')} aria-pressed={view === 'all'} onClick={() => browse('all')}>All <b>{library?.notes.length ?? 0}</b></button>
+            {library?.notes.some(item => item.pinned) && <button type="button" className={'chip' + (view === 'pinned' ? ' on' : '')} aria-pressed={view === 'pinned'} onClick={() => browse('pinned')}><Pin size={13} /> Pinned</button>}
+            {subjects.map(subject => <button type="button" key={subject.id} className={'chip subject-' + subject.color + (view === subject.id ? ' on' : '')} aria-pressed={view === subject.id} onClick={() => browse(subject.id)}>
+              <span className="subject-dot" />{subject.name} <b>{library?.notes.filter(item => item.subjectId === subject.id).length ?? 0}</b></button>)}
+            <button type="button" className="chip chip-add" aria-label="Add subject" onClick={() => editSubject('new')}><Plus size={15} /></button>
+          </div>
+          {backupDue && <div className="backup-banner" role="status">
+            <HardDrive size={18} aria-hidden="true" />
+            <span>{backupDays === undefined ? 'You haven’t backed up yet' : 'Last backup was ' + backupDays + (backupDays === 1 ? ' day ago' : ' days ago')}</span>
+            <button type="button" onClick={() => setFeaturePanel('backup')}>Back up</button>
+            <button type="button" className="backup-x" aria-label="Hide reminder" onClick={() => setBackupHidden(true)}><X size={15} /></button>
+          </div>}
           <div className="notes-create">
             <button className="button primary new-note-action" onClick={newNote} disabled={!library}><Plus size={17} /> New note</button>
             <button className="button secondary" aria-label={scanDraft.draft ? 'Resume scan draft' : 'Scan to new note'} onClick={() => startScan('text')} disabled={!library || scanDraft.status === 'loading'}><ScanLine size={17} /> {scanDraft.draft ? 'Resume scan' : 'Scan'}</button>
@@ -841,14 +850,14 @@ export function App() {
               options={[{ value: 'recent', label: 'Most recent' }, { value: 'title', label: 'Title (A–Z)' }]} />
           </div>
           <div className="note-cards">
-            {notes.map(item => {
+            {notes.map((item, index) => {
               const subject = subjects.find(entry => entry.id === item.subjectId)
               const match = item.blocks.flatMap(block => {
                 if (block.kind !== 'text') return []
                 const position = findText(block.text, cleanQuery)
                 return position ? [{ block: block.id, ...position, snippet: matchSnippet(block.text, position) }] : []
               })[0]
-              return <button key={item.id} onClick={() => {
+              return <button key={item.id} style={{ '--i': Math.min(index, 10) } as React.CSSProperties} onClick={() => {
                 launchNote(item.id)
                 if (match) focusBlock(match.block, match.start, match.end)
               }} aria-current={note?.id === item.id ? 'true' : undefined}
@@ -863,7 +872,11 @@ export function App() {
               <strong>{library ? (cleanQuery ? 'No matching notes' : view === 'pinned' ? 'No pinned notes yet' : 'No notes here yet') : 'Opening your notebook…'}</strong>
               {library && (cleanQuery
                 ? <p>Try a different title, tag, or keyword.</p>
-                : <p>{view === 'pinned' ? 'Pin a note from its editor to find it here.' : 'Create a note or scan a page to get started.'}</p>)}
+                : (view === 'pinned' ? <p>Pin a note to find it here.</p> : null))}
+              {library && !cleanQuery && view !== 'pinned' && <div className="empty-actions">
+                <button type="button" className="button primary" onClick={() => startScan('text')}><ScanLine size={17} /> Scan a page</button>
+                <button type="button" className="button secondary" onClick={newNote}><Pencil size={16} /> Write a note</button>
+              </div>}
             </div>}
           </div>
         </section>
@@ -887,15 +900,11 @@ export function App() {
             undoLabel={undo?.note === note.id ? (undo.kind === 'remove' ? 'Text block removed' : 'Scan added') : undefined}
             undoMessage={undoMessage?.note === note.id ? undoMessage.text : ''} onUndo={undoNoteEdit}
             scanMessage={scanConfirmation?.note === note.id ? scanConfirmation.message : undefined} /> :
-            <div className="editor-panel empty-editor"><FileText size={30} strokeWidth={1.5} /><h2>{cleanQuery ? 'No matching notes' : 'No note selected'}</h2>
-              {!cleanQuery && <p className="help">Choose a note, write a new one, or scan a page.</p>}</div>}
+            <div className="editor-panel empty-editor"><FileText size={30} strokeWidth={1.5} /><h2>{cleanQuery ? 'No matching notes' : 'No note selected'}</h2></div>}
         </div>
       </div>}
-      <nav className="mobile-tabs" aria-label="Quick navigation">
-        <button type="button" aria-current={!inStudy ? 'page' : undefined} onClick={() => browse('all')}><LibraryBig size={19} /> Notes</button>
-        <button type="button" aria-current={inStudy ? 'page' : undefined} onClick={() => { if (!inStudy) openStudy() }}><BookOpenCheck size={19} /> Study</button>
-        <button type="button" onClick={() => setSettingsOpen(true)}><SettingsIcon size={19} /> Settings</button>
-      </nav>
+      <Dock label="Quick navigation" active={page} onPick={id => id === 'scan' ? startScan('text') : id === 'study' ? openStudy() : id === 'settings' ? browse('settings') : browse('all')}
+        items={[{ id: 'notes', label: 'Notes', icon: <LibraryBig size={21} /> }, { id: 'scan', label: 'Scan', icon: <ScanLine size={21} /> }, { id: 'study', label: 'Study', icon: <BookOpenCheck size={21} /> }, { id: 'settings', label: 'Settings', icon: <SettingsIcon size={21} /> }]} />
     </main>
     {subjectDialog && <Modal title={subjectDialog === 'new' ? 'New subject' : 'Edit subject'} onClose={() => setSubjectDialog(undefined)}>
       <form onSubmit={event => { event.preventDefault(); saveSubject() }}>
@@ -975,12 +984,8 @@ export function App() {
       onImport={file => importNotebook(file, true)} onClose={() => setFeaturePanel(undefined)} />}
     {featurePanel === 'backup' && library && <BackupDialog library={library} onImport={importNotebook} onClose={() => setFeaturePanel(undefined)} />}
     {noteSummary && <NoteSummary noteTitle={titleOf(noteSummary.note)} points={noteSummary.points} onAdd={addSummary} onClose={() => setNoteSummary(undefined)} />}
+    {shareOpen && note && <ShareNote note={note} subjects={subjects} onClose={() => setShareOpen(false)} />}
     {exportOpen && library && <Export notes={library.notes} subjects={subjects} cards={library.cards ?? []} current={note} onClose={() => setExportOpen(false)} />}
-    {settingsOpen && <SettingsDialog counts={{ notes: library?.notes.length ?? 0, subjects: subjects.length, cards: library?.cards?.length ?? 0 }}
-      offline={offline} offlineReady={offlineReady} installed={installed} canInstall={Boolean(installEvent)} updateReady={needRefresh}
-      onInstall={() => void install()} onUpdate={() => void updateServiceWorker(true)}
-      onBackup={() => { setSettingsOpen(false); setFeaturePanel('backup') }} onTrash={() => { setSettingsOpen(false); setFeaturePanel('trash') }}
-      onInfo={page => setInfo(page)} onShortcuts={() => setInfo('shortcuts')} onClose={() => setSettingsOpen(false)} />}
     {info && <InfoDialog page={info} onClose={closeInfo} />}
     {installHelp && <Modal title="Install Snapstack" onClose={() => setInstallHelp(false)}>
       <div className="modal-body install-help"><CircleHelp size={23} /><div><p>On iPhone or iPad, open Snapstack in Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</p>

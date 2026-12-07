@@ -1,10 +1,18 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import { recognizePhotos } from './recognize'
-import { Modal } from './ui'
+import { Modal, ScanSteps } from './ui'
+import { getScanMode } from './scanMode'
+import { partsToText } from './scanLayout'
 import { ScanReview } from './ScanReview'
 import type { ReviewDraft } from './scanDraft'
 import type { TextResult } from './recognize'
+
+function plainText(result: TextResult): TextResult {
+  const parts = result.parts.map(part => part.style === 'table'
+    ? { ...part, style: 'text' as const, text: part.text.split('\n').map(row => row.split('\t').join('  ').trim()).join('\n') } : part)
+  return { ...result, parts, text: partsToText(parts) }
+}
 
 export function ScanToText({ files, lecture = false, newNote = false, autoAdd = false, initial, onReview, onInsert, onClose }: {
   files: File[]
@@ -27,13 +35,16 @@ export function ScanToText({ files, lecture = false, newNote = false, autoAdd = 
   useEffect(() => {
     if (initial) return
     const controller = new AbortController()
+    const mode = getScanMode()
     void recognizePhotos(files, {
       signal: controller.signal,
+      forceTable: mode === 'table',
       progress: (index, percent) => {
         setStatus('Reading photo ' + (index + 1) + ' of ' + files.length)
         setProgress(percent === null ? undefined : (index * 100 + percent) / files.length)
       },
-    }).then(results => {
+    }).then(found => {
+      const results = mode === 'text' ? found.map(plainText) : found
       if (controller.signal.aborted) return
       if (autoAdd && results.length && results.every(result => !result.unreadable && result.parts.every(part => !part.checks?.length))) addReadText(results)
       else checkpoint(results)
@@ -44,10 +55,10 @@ export function ScanToText({ files, lecture = false, newNote = false, autoAdd = 
   if (initial) return <ScanReview files={files} initial={initial} onChange={onReview}
     lecture={lecture} newNote={newNote} onAdd={onInsert} onClose={onClose} />
 
-  return <Modal title={lecture ? 'Reading lecture slides' : 'Reading photo text'} onClose={onClose}>
+  return <Modal title="Scan" onClose={onClose}>
     <div className="modal-body">
+      <ScanSteps step={3} />
       {failed ? <p className="help" role="alert">Text recognition couldn’t finish. Your photos are still in the draft.</p> : <>
-        <p className="help">{autoAdd ? "Readable text will go into your note." : "You can edit the text before adding it to your note."}</p>
         <div className="scan-progress-heading">
           <div className="loading-result" role="status"><LoaderCircle size={19} className="save-spinner" />{status}</div>
           {progress !== undefined && <span>{Math.round(progress)}%</span>}

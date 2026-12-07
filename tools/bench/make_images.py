@@ -106,3 +106,48 @@ im,t,l=render('doc'); add('doc_shadow_skew',photo(shadow(im,0.5,0.5),rot=3.5,blu
 im,t,l=render('slide',bg=(30,100,90),fg=(250,240,200)); add('teal_slide_small',photo(im,shrink=0.5,blur=1.0,nz=10),t,l,50)
 json.dump(cases,open('cases.json','w'),indent=1)
 print(len(cases),'cases total')
+
+# ---- structure cases: bullets, numbered list, table, mixed ----
+def structured(kind, W=1100, H=900, bg=(255,255,255), fg=(20,20,20)):
+    img=Image.new('RGB',(W,H),bg); d=ImageDraw.Draw(img); y=60
+    fh=font(BOLD,46); fb=font(SANS,32)
+    if kind=='bullets':
+        d.text((70,y),'Study Tips',font=fh,fill=fg); y+=100
+        for s in ['Review notes within 24 hours','Teach the topic to a friend','Take short breaks every hour','Sleep well before the exam']:
+            d.text((70,y),'•',font=fb,fill=fg); d.text((120,y),s,font=fb,fill=fg); y+=64
+        return img,'Study Tips Review notes within 24 hours Teach the topic to a friend Take short breaks every hour Sleep well before the exam',['heading']+['bullet']*4
+    if kind=='numbered':
+        d.text((70,y),'Scientific Method',font=fh,fill=fg); y+=100
+        for i,s in enumerate(['Ask a question','Do background research','Construct a hypothesis','Test with an experiment','Analyze the data'],1):
+            d.text((70,y),f'{i}.',font=fb,fill=fg); d.text((130,y),s,font=fb,fill=fg); y+=64
+        return img,'Scientific Method Ask a question Do background research Construct a hypothesis Test with an experiment Analyze the data',['heading']+['numbered']*5
+    if kind=='table':
+        d.text((70,y),'Planet Facts',font=fh,fill=fg); y+=100
+        rows=[('Planet','Moons','Day (hours)'),('Earth','1','24'),('Mars','2','24.6'),('Jupiter','95','9.9'),('Saturn','146','10.7')]
+        xs=[70,420,720]
+        for r,row in enumerate(rows):
+            for x,cell in zip(xs,row): d.text((x,y),cell,font=(font(BOLD,32) if r==0 else fb),fill=fg)
+            y+=62
+        for yy in range(150+0, y, 62): pass
+        return img,'Planet Facts Planet Moons Day (hours) Earth 1 24 Mars 2 24.6 Jupiter 95 9.9 Saturn 146 10.7',['heading','table']
+    if kind=='mixed':
+        d.text((70,y),'Chapter 3: Energy',font=fh,fill=fg); y+=90
+        for ln in wrap(d,'Energy cannot be created or destroyed, only transformed from one form to another.',fb,W-140):
+            d.text((70,y),ln,font=fb,fill=fg); y+=46
+        y+=26
+        d.text((70,y),'Common forms:',font=font(BOLD,32),fill=fg); y+=60
+        for s in ['Kinetic energy','Potential energy','Thermal energy']:
+            d.text((70,y),'-',font=fb,fill=fg); d.text((120,y),s,font=fb,fill=fg); y+=56
+        y+=20
+        for i,s in enumerate(['Identify the system','Track the transfers'],1):
+            d.text((70,y),f'{i}.',font=fb,fill=fg); d.text((130,y),s,font=fb,fill=fg); y+=56
+        return img,'Chapter 3: Energy Energy cannot be created or destroyed, only transformed from one form to another. Common forms: Kinetic energy Potential energy Thermal energy Identify the system Track the transfers',['heading','text','subheading','bullet','bullet','bullet','numbered','numbered']
+cases=json.load(open('cases.json'))
+cases=[c for c in cases if not c['name'].startswith('s_')]
+im,t,l=structured('bullets'); add('s_bullets',im,t,l,90)
+im,t,l=structured('numbered'); add('s_numbered',photo(im,rot=-1.5,light=0.4,blur=0.8,nz=8,bgfill=(255,255,255)),t,l,70)
+im,t,l=structured('table'); add('s_table',im,t,l,90)
+im,t,l=structured('table'); add('s_table_photo',photo(shadow(im,0.55,0.55),rot=2,blur=0.9,nz=8,shrink=0.7,bgfill=(200,190,170)),t,l,55)
+im,t,l=structured('mixed'); add('s_mixed',photo(im,rot=1.2,light=0.3,blur=0.7,nz=6,bgfill=(255,255,255)),t,l,75)
+json.dump(cases,open('cases.json','w'),indent=1)
+print(len(cases),'cases incl structure')

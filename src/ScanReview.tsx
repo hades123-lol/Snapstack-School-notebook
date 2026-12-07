@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, Crop, ImagePlus, Lightbulb, ScanLine, ChevronDown, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
+import { Check, Camera, Crop, ImagePlus, Lightbulb, ScanLine, ChevronDown, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
 import { groupScanParts, partsToText, type ScanPart } from './scanLayout'
 import { recognizePhotos, type ScanQuality, type TextResult } from './recognize'
 import { Scanner } from './Scanner'
 import type { ReviewDraft } from './scanDraft'
 import { ScanTable } from './ScanTable'
 import { advancedScanReady, readAdvancedScan, type AdvancedScanProgress } from './advancedScan'
-import { Modal, Select } from './ui'
+import { Modal, ScanSteps, Select } from './ui'
+import { loadSpeller, suggestWords } from './spell'
 
 export function ScanSource({ photo, name }: { photo?: Blob; name: string }) {
   const [url, setUrl] = useState('')
@@ -40,6 +41,47 @@ function ScanProgress({ progress }: { progress: AdvancedScanProgress }) {
   </div>
 }
 
+
+function CheckWord({ word, left, onApply, onKeep }: {
+  word: string; left: number; onApply: (value: string, all: boolean) => void; onKeep: () => void
+}) {
+  const [options, setOptions] = useState<string[]>([])
+  const [own, setOwn] = useState('')
+  const [all, setAll] = useState(false)
+  useEffect(() => {
+    let alive = true
+    setOptions([]); setOwn('')
+    void loadSpeller().then(speller => { if (alive) setOptions(suggestWords(speller, word)) }).catch(() => {})
+    return () => { alive = false }
+  }, [word])
+  return <section className="check-word" aria-label="Check a word">
+    <p className="check-label">Maybe you meant{left > 1 ? ' · ' + left + ' to check' : ''}</p>
+    <div className="check-chips">
+      {options.map((option, i) => <button key={option} type="button" className={i === 0 ? 'first' : ''} onClick={() => onApply(option, all)}>{option}</button>)}
+      <button type="button" className="keep" onClick={onKeep}>Keep “{word}”</button>
+    </div>
+    <p className="check-label">Or type your own</p>
+    <form className="check-own" onSubmit={event => { event.preventDefault(); if (own.trim()) onApply(own.trim(), all) }}>
+      <input value={own} onChange={event => setOwn(event.target.value)} placeholder="Type the correct word" aria-label="Type the correct word" maxLength={60} autoComplete="off" />
+      <button className="button primary" type="submit" disabled={!own.trim()}>Use</button>
+    </form>
+    <label className="check-all"><input type="checkbox" checked={all} onChange={event => setAll(event.target.checked)} /> Replace all “{word}” in this scan</label>
+  </section>
+}
+
+function CheckPreview({ draft, word }: { draft: ScanPart[]; word?: string }) {
+  const mark = (text: string) => {
+    if (!word || !text.includes(word)) return text
+    const pieces = text.split(word)
+    return pieces.flatMap((piece, i) => i ? [<mark key={i}>{word}</mark>, piece] : [piece])
+  }
+  return <div className="check-preview" aria-label="Scanned text preview">
+    {draft.map((part, i) => part.style === 'table' ? <ScanTable key={i} text={part.text} /> :
+      <div key={i} className={'cp-' + part.style}>{part.text.split('\n').map((line, j) => <p key={j}>{mark(line)}</p>)}</div>)}
+    {!draft.length && <p className="help">No readable text.</p>}
+  </div>
+}
+
 export function ScanReview({ files, lecture = false, newNote = false, initial, onChange, onAdd, onClose }: {
   files: File[]; lecture?: boolean; newNote?: boolean; initial: ReviewDraft; onChange: (files: File[], text: ReviewDraft) => void; onAdd: (pages: TextResult[]) => void; onClose: () => void
 }) {
@@ -56,12 +98,15 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
   const [advancedMessage, setAdvancedMessage] = useState('')
   const [connection, setConnection] = useState(navigator.onLine)
   const [downloaded, setDownloaded] = useState(false)
+  const [kept, setKept] = useState<string[]>([])
   const job = useRef<AbortController>(null)
   const camera = useRef<HTMLInputElement>(null)
   const gallery = useRef<HTMLInputElement>(null)
   const result = useRef<HTMLElement>(null)
   const advancedButton = useRef<HTMLButtonElement>(null)
+  const wide = useRef(window.matchMedia('(min-width: 980px)').matches).current
   const draft = drafts[index]
+  const doubts = [...new Set(draft.flatMap(part => part.checks ?? []))].filter(word => !kept.includes(word) && draft.some(part => part.text.includes(word)))
   const photo = photos[index]
 
   useEffect(() => () => job.current?.abort(), [])
@@ -157,6 +202,15 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
     setPhotos(nextPhotos)
     onChange(nextPhotos, { parts: text, index, quality: nextQuality, tips: nextTips })
   }
+  function applyWord(word: string, value: string, all: boolean) {
+    let done = false
+    update(draft.map(part => {
+      const checks = part.checks?.filter(item => item !== word)
+      if (!part.text.includes(word) || (done && !all)) return { ...part, checks }
+      done = true
+      return { ...part, checks, text: all ? part.text.split(word).join(value) : part.text.replace(word, () => value) }
+    }))
+  }
   const pages = drafts.flatMap((draft, position) => {
     const parts = groupScanParts(draft.flatMap(block => block.text.trim() ? [{ ...block, text: block.style === 'table' ? block.text : block.text.trim() }] : []))
     if (!parts.length) return []
@@ -167,13 +221,17 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
   if (adjust) return <Scanner files={adjust} replacing={false} correcting onClose={() => setAdjust(undefined)}
     onPage={(blob, name) => rerun(new File([blob], name + '.jpg', { type: blob.type }))} />
 
-  return <Modal title={lecture ? "Review lecture text" : "Review scan"} onClose={onClose} wide>
+  return <Modal title="Check text" onClose={onClose} wide>
     <div className="modal-body feature-fields scan-review-body">
+      <ScanSteps step={3} />
       {files.length > 1 && <div className="review-navigation">
         <button className="icon-button bordered" aria-label="Previous photo" disabled={reading || !!candidate || index === 0} onClick={() => changeSlide(index - 1)}><ChevronLeft size={18} /></button>
         <span>{lecture ? "Slide" : "Photo"} {index + 1} of {files.length}</span>
         <button className="icon-button bordered" aria-label="Next photo" disabled={reading || !!candidate || index === files.length - 1} onClick={() => changeSlide(index + 1)}><ChevronRight size={18} /></button>
       </div>}
+      <CheckPreview draft={draft} word={doubts[0]} />
+      {doubts[0] && <CheckWord word={doubts[0]} left={doubts.length}
+        onApply={(value, all) => applyWord(doubts[0], value, all)} onKeep={() => setKept([...kept, doubts[0]])} />}
       <section className="advanced-scan-panel" aria-label="Advanced Scan">
         <div className="advanced-scan-icon"><ScanLine size={21} aria-hidden="true" /></div>
         <div className="advanced-scan-copy">
@@ -199,7 +257,6 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
       </section>
       {candidate && <section className="scan-candidate" aria-label="Newly scanned text" tabIndex={-1} ref={result}>
         <h3>{candidate.advanced ? 'Advanced Scan result' : 'Newly scanned text'}</h3>
-        <p className="help">Review this result before replacing the current text below.</p>
         <div className="scan-candidate-preview" tabIndex={0} role="region" aria-label="New scan preview">
           {candidate.parts.map((part, i) => part.style === 'table' ? <ScanTable key={i} text={part.text} /> :
             <p key={i}>{partsToText([part])}</p>)}
@@ -214,7 +271,8 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
         </div>
       </section>}
       <div className="review-columns">
-        <div className="review-image-tools">
+        <details className="review-fold review-image-tools" open={wide}>
+          <summary>Source photo</summary>
           <h3>Source photo</h3>
           <ScanSource photo={photo} name={photo.name} />
           <details className="scan-photo-tools">
@@ -237,10 +295,10 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
             event.currentTarget.value = ''
             if (file) setAdjust([file])
           }} />
-        </div>
-        <div className="review-fields">
+        </details>
+        <details className="review-fold review-fields" open={wide}>
+          <summary>Edit text</summary>
           <h3>Current text</h3>
-          <p className="help">Check the text against the photo and edit it before saving.</p>
           {quality[index] && <div className={'scan-quality q-' + quality[index]} role="status">
             <strong>{quality[index] === 'good' ? 'Clear read' : quality[index] === 'fair' ? 'Mostly clear' : 'Hard to read'}</strong>
             {!!tips[index]?.length && <ul>{tips[index].map(tip => <li key={tip}><Lightbulb size={14} aria-hidden="true" />{tip}</li>)}</ul>}
@@ -257,18 +315,18 @@ export function ScanReview({ files, lecture = false, newNote = false, initial, o
                 ]} />
               <button className="icon-button" aria-label={'Remove text ' + (partIndex + 1)} onClick={() => update(draft.filter((_, i) => i !== partIndex))}><X size={15} /></button>
             </div>
-            {!!part.checks?.length && <p className="ocr-check">Check against the photo <strong>{[...new Set(part.checks)].join(', ')}</strong></p>}
             {part.style === 'table' && <><ScanTable text={part.text} /><span className="table-edit-label">Edit rows · Use tabs between cells</span></>}
             <textarea aria-label={'Scan text ' + (partIndex + 1)} rows={Math.min(8, Math.max(2, part.text.split('\n').length + 1))} value={part.text}
               onChange={event => update(draft.map((item, i) => i === partIndex ? { ...item, text: event.target.value, checks: item.checks?.filter(word => event.target.value.includes(word)) } : item))} />
           </div>)}
           <button className="button secondary" onClick={() => update([...draft, { style: 'text', text: '' }])}><Plus size={15} /> Add text</button>
-        </div>
+        </details>
       </div>
     </div>
     <footer className="modal-footer scan-review-footer">
-      <button className="button secondary" onClick={onClose}>Save draft &amp; exit</button>
-      <button className="button primary" disabled={reading || !!candidate || !pages.length} onClick={() => onAdd(pages)}>{newNote ? 'Save as new note' : 'Add text to note'}</button>
+      <button className="button secondary d-only" onClick={onClose}>Save draft &amp; exit</button>
+      <button className="button secondary m-only" disabled={reading || !!candidate} onClick={() => camera.current?.click()}>Retake</button>
+      <button className="button primary" disabled={reading || !!candidate || !pages.length} onClick={() => onAdd(pages)}>{newNote ? 'Save as new note' : 'Add to note'}</button>
     </footer>
   </Modal>
 }
