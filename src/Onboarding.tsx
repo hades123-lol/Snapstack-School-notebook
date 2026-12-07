@@ -69,7 +69,7 @@ export function InfoBody({ page }: { page: InfoPage }) {
       </Section>
       <Section icon={FileText} title="Writing and formatting">
         <ul>
-          <li>Pick a block, then use the format bar. Choose from five fonts, sizes from 12 to 34, text colors and highlight colors.</li>
+          <li>Pick a block, then use the format bar. Choose from 15 fonts, sizes from 12 to 34, text colors and highlight colors.</li>
           <li>Block styles include headings, bullet and numbered lists, checklists, quotes, callouts, code, and dividers.</li>
           <li>Shortcuts: <strong>Ctrl/Cmd + B</strong>, <strong>I</strong> and <strong>U</strong> for bold, italic and underline.</li>
           <li>Use <strong>Find in note</strong> to jump to a word. <strong>Undo</strong> appears after you remove a block or add a scan.</li>

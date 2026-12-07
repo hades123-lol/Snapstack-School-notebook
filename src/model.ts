@@ -2,7 +2,7 @@ export const colors = ['violet', 'blue', 'mint', 'peach', 'pink'] as const
 
 export type Subject = { id: string; name: string; color: typeof colors[number] }
 export type TextStyle = 'text' | 'heading' | 'subheading' | 'bullet' | 'numbered' | 'check' | 'highlight' | 'quote' | 'callout' | 'code' | 'table' | 'divider'
-export const fonts = ['sans', 'serif', 'hand', 'mono', 'round'] as const
+export const fonts = ['sans', 'round', 'poppins', 'lexend', 'atkinson', 'grotesk', 'serif', 'book', 'slab', 'elegant', 'hand', 'neat', 'script', 'comic', 'mono'] as const
 export const textColors = ['red', 'orange', 'green', 'teal', 'blue', 'violet', 'pink', 'gray'] as const
 export const markColors = ['yellow', 'green', 'blue', 'pink', 'orange', 'violet'] as const
 export type FontKey = typeof fonts[number]

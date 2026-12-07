@@ -3,7 +3,7 @@ import { cardKey, suggestFlashcards } from './autoCards'
 import { summarizeBlocks } from './summary'
 import { canvasBlob, drawRotated, loadImage } from './image'
 import { longDate, titleOf, type Flashcard, type Note, type Subject, type TextBlock } from './model'
-import { markHex, styleBold, styleSize, textHex } from './format'
+import { fontScale, markHex, pdfFamily, styleBold, styleSize, textHex } from './format'
 import { readScan } from './storage'
 import { asset } from './ui'
 
@@ -82,9 +82,9 @@ export async function exportPdf(notes: Note[], subjects: Subject[], options: Pdf
     const bold = block.bold ?? Boolean(styleBold[style])
     const italic = block.italic ?? style === 'quote'
     const px = block.size ?? styleSize[style] ?? 16
-    const size = Math.max(8, Math.round(px * 0.75 * (wanted === 'hand' ? 1.12 : 1) * 10) / 10)
-    if (latin && wanted === 'serif') pdf.setFont('times', bold && italic ? 'bolditalic' : bold ? 'bold' : italic ? 'italic' : 'normal')
-    else if (latin && wanted === 'mono') pdf.setFont('courier', bold && italic ? 'bolditalic' : bold ? 'bold' : italic ? 'italic' : 'normal')
+    const size = Math.max(8, Math.round(px * 0.75 * (fontScale[wanted] ? Math.min(fontScale[wanted]!, 1.12) : 1) * 10) / 10)
+    if (latin && pdfFamily(wanted) === 'serif') pdf.setFont('times', bold && italic ? 'bolditalic' : bold ? 'bold' : italic ? 'italic' : 'normal')
+    else if (latin && pdfFamily(wanted) === 'mono') pdf.setFont('courier', bold && italic ? 'bolditalic' : bold ? 'bold' : italic ? 'italic' : 'normal')
     else pdf.setFont('Inter', bold ? 'bold' : 'normal')
     pdf.setFontSize(size)
     const list = style === 'bullet' || style === 'numbered' || style === 'check'

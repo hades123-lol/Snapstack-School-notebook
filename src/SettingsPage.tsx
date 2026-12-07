@@ -2,11 +2,11 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Archive, BookOpen, ChevronLeft, Moon, Sun, Download, Gauge, HardDrive, Keyboard, NotebookPen, Palette, RefreshCw, RotateCcw, ScanLine, ShieldCheck, Smartphone, Trash2, WifiOff } from 'lucide-react'
 import { Select, Toggle } from './ui'
 import { fonts, type FontKey } from './model'
-import { fontLabels, fontStacks, sizeSteps } from './format'
+import { fontLabels, fontScale, fontStacks, sizeSteps } from './format'
 import { BACKUP_DAYS, daysSinceBackup, resetSettings, setTheme, updateSettings, useSettings } from './settings'
 import { InfoBody } from './Onboarding'
 
-export const APP_VERSION = '4.0.0'
+export const APP_VERSION = '4.1.0'
 
 type SectionId = 'appearance' | 'notes' | 'scanning' | 'study' | 'storage' | 'app' | 'guide' | 'privacy' | 'shortcuts'
 
@@ -120,9 +120,8 @@ export function SettingsPage({ counts, offline, offlineReady, installed, canInst
           <p className="group-cap">Text</p>
           <div className="stack text-card">
             <p className="field-cap">Font</p>
-            <div className="seg" role="radiogroup" aria-label="Default font">
-              {fonts.map(f => <button key={f} type="button" role="radio" aria-checked={s.font === f} className={s.font === f ? 'on' : ''} onClick={() => updateSettings({ font: f as FontKey })}>{fontLabels[f]}</button>)}
-            </div>
+            <Select className="font-select" label="Default font" value={s.font} onChange={value => updateSettings({ font: value })}
+              options={fonts.map(f => ({ value: f, label: fontLabels[f], style: { fontFamily: fontStacks[f] } }))} />
             <p className="field-cap">Size</p>
             <div className="seg" role="radiogroup" aria-label="Default size">
               {sizeChoices.map(item => <button key={item.label} type="button" role="radio" aria-checked={nearestSize === item.value} className={nearestSize === item.value ? 'on' : ''} onClick={() => updateSettings({ size: item.value })}>{item.label}</button>)}
@@ -130,7 +129,7 @@ export function SettingsPage({ counts, offline, offlineReady, installed, canInst
           </div>
           <div className="stack preview-card">
             <p className="preview-title">Preview</p>
-            <p className="settings-preview" style={{ fontFamily: fontStacks[s.font], fontSize: (s.font === 'hand' ? s.size * 1.18 : s.size) + 'px' }}>Energy cannot be created or destroyed, only transformed.</p>
+            <p className="settings-preview" style={{ fontFamily: fontStacks[s.font], fontSize: Math.round(s.size * (fontScale[s.font] ?? 1)) + 'px' }}>Energy cannot be created or destroyed, only transformed.</p>
           </div>
           <div className="stack">
             <Toggle label="Spell check" checked={s.spellcheck} onChange={spellcheck => updateSettings({ spellcheck })} />

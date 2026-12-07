@@ -4,29 +4,42 @@ import { Check, ChevronDown, ChevronLeft, X } from 'lucide-react'
 
 export const asset = (file: string) => import.meta.env.BASE_URL + file
 
-export function StartupIntro({ onFinish }: { onFinish: () => void }) {
+export function StartupIntro({ onFinish, list = false }: { onFinish: () => void; list?: boolean }) {
   const [leaving, setLeaving] = useState(false)
+  const [showList, setShowList] = useState(false)
   const finish = useCallback(() => setLeaving(true), [])
   useEffect(() => {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const timer = window.setTimeout(finish, reduced ? 240 : 2100)
+    const timers: number[] = []
+    if (reduced) timers.push(window.setTimeout(finish, 240))
+    else if (list) { timers.push(window.setTimeout(() => setShowList(true), 1750)); timers.push(window.setTimeout(finish, 2500)) }
+    else timers.push(window.setTimeout(finish, 2100))
     window.addEventListener('pointerdown', finish, { once: true })
     window.addEventListener('keydown', finish, { once: true })
     return () => {
-      window.clearTimeout(timer)
+      timers.forEach(window.clearTimeout)
       window.removeEventListener('pointerdown', finish)
       window.removeEventListener('keydown', finish)
     }
-  }, [finish])
+  }, [finish, list])
   useEffect(() => {
     if (!leaving) return
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const timer = window.setTimeout(onFinish, reduced ? 0 : 420)
     return () => window.clearTimeout(timer)
   }, [leaving, onFinish])
-  return <div className={'startup-intro' + (leaving ? ' leaving' : '')} aria-hidden="true">
-    <div className="startup-mark"><img src={asset('icon.svg')} alt="" /></div>
-    <span className="startup-name">Snapstack</span>
+  return <div className={'startup-intro' + (showList ? ' is-list' : '') + (leaving ? ' leaving' : '')} aria-hidden="true">
+    <div className="si-logo">
+      <div className="si-mark-wrap">
+        <i className="si-dot" />
+        <img className="si-mark" src={asset('icon.svg')} alt="" />
+        <span className="si-name">Snapstack</span>
+      </div>
+    </div>
+    {list && <div className="si-list">
+      <h2>Notes</h2>
+      <i /><i /><i />
+    </div>}
   </div>
 }
 
@@ -48,7 +61,13 @@ export function Modal({ title, onClose, children, wide = false }: {
   }, [closing, onClose])
   return <dialog ref={ref} className={'modal' + (wide ? ' modal-wide' : '') + (closing ? ' closing' : '')} aria-label={title}
     onCancel={event => { event.preventDefault(); close() }}
-    onPointerDown={event => { if (event.target === ref.current) close() }}>
+    onPointerDown={event => {
+      if (event.target !== ref.current) return
+      // Only a tap on the dimmed backdrop (outside the dialog box) closes it; blank space inside the page does not.
+      const box = ref.current.getBoundingClientRect()
+      const outside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom
+      if (outside) close()
+    }}>
     <header className="modal-header">
       <button type="button" className="modal-back" aria-label="Back" onClick={close}><ChevronLeft size={22} /></button>
       <h2>{title}</h2>

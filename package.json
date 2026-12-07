@@ -1,6 +1,6 @@
 {
   "name": "snapstack",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,11 +11,21 @@
     "prebuild": "node scripts/prepare-ocr.mjs && node scripts/prepare-paddle.mjs"
   },
   "dependencies": {
+    "@fontsource/atkinson-hyperlegible": "^5.3.1",
     "@fontsource/caveat": "^5.3.0",
+    "@fontsource/comic-neue": "^5.3.1",
+    "@fontsource/dancing-script": "^5.3.1",
     "@fontsource/inter": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource/lexend": "^5.3.1",
     "@fontsource/lora": "^5.3.0",
+    "@fontsource/merriweather": "^5.3.1",
     "@fontsource/nunito": "^5.3.0",
+    "@fontsource/patrick-hand": "^5.3.1",
+    "@fontsource/playfair-display": "^5.3.1",
+    "@fontsource/poppins": "^5.3.1",
+    "@fontsource/roboto-slab": "^5.3.1",
+    "@fontsource/space-grotesk": "^5.3.1",
     "@paddleocr/paddleocr-js": "0.4.2",
     "@tesseract.js-data/eng": "^1.0.0",
     "@types/nspell": "^2.1.6",

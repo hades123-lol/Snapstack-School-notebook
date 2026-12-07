@@ -1,14 +1,33 @@
 import type { CSSProperties } from 'react'
 import type { FontKey, MarkColor, TextBlock, TextColor, TextStyle } from './model'
 
-export const fontLabels: Record<FontKey, string> = { sans: 'Clean', serif: 'Classic', hand: 'Handwritten', mono: 'Code', round: 'Friendly' }
+export const fontLabels: Record<FontKey, string> = {
+  sans: 'Clean', round: 'Friendly', poppins: 'Modern', lexend: 'Easy read', atkinson: 'Clear', grotesk: 'Techy',
+  serif: 'Classic', book: 'Book', slab: 'Slab', elegant: 'Elegant',
+  hand: 'Handwritten', neat: 'Neat hand', script: 'Cursive', comic: 'Casual', mono: 'Code',
+}
 export const fontStacks: Record<FontKey, string> = {
   sans: "'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif",
-  serif: "'Lora', Georgia, 'Times New Roman', serif",
-  hand: "'Caveat', 'Segoe Print', cursive",
-  mono: "'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace",
   round: "'Nunito', 'Inter', system-ui, sans-serif",
+  poppins: "'Poppins', 'Inter', system-ui, sans-serif",
+  lexend: "'Lexend', 'Inter', system-ui, sans-serif",
+  atkinson: "'Atkinson Hyperlegible', 'Inter', system-ui, sans-serif",
+  grotesk: "'Space Grotesk', 'Inter', system-ui, sans-serif",
+  serif: "'Lora', Georgia, 'Times New Roman', serif",
+  book: "'Merriweather', Georgia, 'Times New Roman', serif",
+  slab: "'Roboto Slab', Georgia, serif",
+  elegant: "'Playfair Display', Georgia, 'Times New Roman', serif",
+  hand: "'Caveat', 'Segoe Print', cursive",
+  neat: "'Patrick Hand', 'Segoe Print', cursive",
+  script: "'Dancing Script', 'Segoe Script', cursive",
+  comic: "'Comic Neue', 'Comic Sans MS', cursive",
+  mono: "'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace",
 }
+/** Handwriting faces run small, so they are drawn a little larger to read like the other fonts. */
+export const fontScale: Partial<Record<FontKey, number>> = { hand: 1.18, neat: 1.1, script: 1.14 }
+/** The PDF only embeds Inter, so each font maps to the closest built-in family. */
+export const pdfFamily = (font: FontKey): 'sans' | 'serif' | 'mono' =>
+  font === 'mono' ? 'mono' : ['serif', 'book', 'slab', 'elegant'].includes(font) ? 'serif' : 'sans'
 export const sizeSteps = [12, 14, 16, 18, 20, 24, 28, 34] as const
 export const defaultSize = 16
 
@@ -39,7 +58,7 @@ export function blockStyle(block: TextBlock, base: { font?: FontKey; size?: numb
     fontSize: size + 'px',
     textAlign: block.align ?? 'left',
   }
-  if (font === 'hand') css.fontSize = Math.round(size * 1.18) + 'px'
+  if (fontScale[font]) css.fontSize = Math.round(size * fontScale[font]!) + 'px'
   if (block.bold ?? styleBold[block.style]) css.fontWeight = 700
   if (block.italic) css.fontStyle = 'italic'
   const lines = [block.underline && 'underline', block.strike && 'line-through'].filter(Boolean)

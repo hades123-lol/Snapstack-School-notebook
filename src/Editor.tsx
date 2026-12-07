@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowDown, ArrowUp, Bold, CalendarDays, ChevronDown, Code2, FileImage, FileText, Heading1, Heading2, Highlighter, Info, Italic, Layers, List, ListChecks, ListOrdered, Minus, MoreHorizontal, Palette, Pin, Plus, Quote, RemoveFormatting, RotateCw, ScanLine, ScanText, Search, Sparkles, Strikethrough, Tag, Trash2, Type, Underline } from 'lucide-react'
 import { fonts, longDate, markColors, textColors, titleOf, type Align, type Block, type FontKey, type Note, type ScanBlock, type Subject, type TextBlock, type TextStyle } from './model'
 import { blockStyle, colorLabels, defaultSize, fontLabels, fontStacks, markHex, numbering, sizeSteps, styleLabels, styleSize, subjectHex, textHex } from './format'
@@ -126,16 +127,59 @@ function ScanThumbnail({ scan }: { scan: ScanBlock }) {
 function Swatches<T extends string>({ label, icon, value, items, hex, onPick, clearLabel }: {
   label: string; icon: ReactNode; value?: T; items: readonly T[]; hex: Record<T, string>; onPick: (value: T | undefined) => void; clearLabel: string
 }) {
-  return <Menu label={label} trigger={<>{icon}<i className="swatch-current" style={{ background: value ? hex[value] : 'transparent' }} /></>}>
-    <div className="swatch-panel" onClick={event => event.stopPropagation()}>
-      <div className="swatch-grid" role="group" aria-label={label}>
-        {items.map(item => <button key={item} type="button" className={'swatch' + (value === item ? ' on' : '')} style={{ background: hex[item] }}
-          aria-label={colorLabels[item] ?? item} aria-pressed={value === item} title={colorLabels[item] ?? item}
-          onClick={event => { onPick(item); (event.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open') }} />)}
-      </div>
-      <button type="button" className="swatch-clear" onClick={event => { onPick(undefined); (event.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open') }}>{clearLabel}</button>
-    </div>
-  </Menu>
+  const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number }>()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const measure = useCallback(() => {
+    const el = trigger.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const width = 4 * 34 + 3 * 8 + 12 + 2
+    const below = window.innerHeight - rect.bottom
+    const flip = below < 190 && rect.top > below
+    setPos({
+      left: Math.min(Math.max(8, rect.left), window.innerWidth - width - 8),
+      top: flip ? undefined : rect.bottom + 8,
+      bottom: flip ? window.innerHeight - rect.top + 8 : undefined,
+    })
+  }, [])
+  useLayoutEffect(() => { if (open) measure() }, [open, measure])
+  useEffect(() => {
+    if (!open) return
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (!panel.current?.contains(target) && !trigger.current?.contains(target)) setOpen(false)
+    }
+    const scroll = (event: Event) => { if (!panel.current?.contains(event.target as Node)) setOpen(false) }
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { setOpen(false); trigger.current?.focus() } }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', key)
+    window.addEventListener('resize', measure)
+    window.addEventListener('scroll', scroll, true)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', key)
+      window.removeEventListener('resize', measure)
+      window.removeEventListener('scroll', scroll, true)
+    }
+  }, [open, measure])
+  const pick = (next: T | undefined) => { onPick(next); setOpen(false) }
+  const host = trigger.current?.closest('dialog') ?? document.body
+  return <>
+    <button ref={trigger} type="button" className={'swatch-trigger' + (open ? ' open' : '')} aria-label={label} aria-haspopup="dialog" aria-expanded={open}
+      onClick={() => setOpen(value => !value)}>{icon}<i className="swatch-current" style={{ background: value ? hex[value] : 'transparent' }} /></button>
+    {open && pos && createPortal(
+      <div ref={panel} className="menu-panel swatch-pop" role="dialog" aria-label={label} style={{ left: pos.left, top: pos.top ?? 'auto', bottom: pos.bottom ?? 'auto' }}>
+        <div className="swatch-panel">
+          <div className="swatch-grid" role="group" aria-label={label}>
+            {items.map(item => <button key={item} type="button" className={'swatch' + (value === item ? ' on' : '')} style={{ background: hex[item] }}
+              aria-label={colorLabels[item] ?? item} aria-pressed={value === item} title={colorLabels[item] ?? item} onClick={() => pick(item)} />)}
+          </div>
+          <button type="button" className="swatch-clear" onClick={() => pick(undefined)}>{clearLabel}</button>
+        </div>
+      </div>, host)}
+  </>
 }
 
 function FormatBar({ block, onStyle, onPatch }: { block?: TextBlock; onStyle: (style: TextStyle) => void; onPatch: (patch: Partial<TextBlock>) => void }) {

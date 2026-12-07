@@ -732,7 +732,7 @@ export function App() {
   </>
 
   return <div className={'app-shell' + (mobileNote && note ? ' showing-note' : '')}>
-    {!introDone && <StartupIntro onFinish={finishIntro} />}
+    {!introDone && <StartupIntro list={window.matchMedia('(max-width: 979px)').matches} onFinish={finishIntro} />}
     <header className="nav-wrap"><nav className="nav" aria-label="Snapstack">
       <button className="logo" aria-label="Snapstack home" onClick={() => browse('all')}><img src={asset('icon.svg')} alt="" /></button>
       <NavLinks label="Workspace" active={page} onPick={id => id === 'study' ? openStudy() : id === 'settings' ? browse('settings') : browse('all')}
